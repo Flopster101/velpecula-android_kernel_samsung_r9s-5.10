@@ -5918,6 +5918,7 @@ int ufshcd_wb_toggle(struct ufs_hba *hba, bool enable)
 
 	return ret;
 }
+EXPORT_SYMBOL_GPL(ufshcd_wb_toggle);
 
 static void ufshcd_wb_toggle_flush_during_h8(struct ufs_hba *hba, bool set)
 {
