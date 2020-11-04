@@ -3325,7 +3325,6 @@ EXPORT_SYMBOL_GPL(pl330_dma_getposition);
 static int pl330_suspend(struct device *dev)
 {
 	pm_runtime_force_suspend(dev);
-	amba_pclk_unprepare(pcdev);
 
 	return 0;
 }
