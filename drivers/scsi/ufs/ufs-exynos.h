@@ -237,6 +237,9 @@ struct exynos_ufs {
 	struct work_struct SEC_WB_on_work;
 	struct work_struct SEC_WB_off_work;
 	struct SEC_WB_info sec_wb_info;
+
+	/* auto hibern8 */
+	u32 ah8_ahit;
 };
 
 #if IS_ENABLED(CONFIG_SEC_UFS_WB_FEATURE)
