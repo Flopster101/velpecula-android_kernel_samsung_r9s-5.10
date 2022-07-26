@@ -581,6 +581,9 @@ static void exynos_ufs_set_features(struct ufs_hba *hba)
 	hba->caps = UFSHCD_CAP_CLK_GATING;
 	if (ufs->ah8_ahit == 0)
 		hba->caps |= UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
+	else
+	/* deliver ah8 timer and counter values */
+		hba->ahit = ufs->ah8_ahit;
 
 	/* quirks of common driver */
 	hba->quirks = UFSHCD_QUIRK_PRDT_BYTE_GRAN |
@@ -1585,12 +1588,6 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 	exynos_ufs_set_features(hba);
 
 	exynos_ufs_fmp_init(hba);
-
-	/* deliver ah8 timer and counter values */
-	if (ufshcd_is_auto_hibern8_supported(hba))
-		hba->ahit = ufs->ah8_ahit;
-	else
-		hba->caps |= UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
 
 	create_ufs_sys_file(ufs->dev, ufs);
 	exynos_ufs_srpmb_set_wlun_uac(true);
