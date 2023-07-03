@@ -2,6 +2,8 @@
 # please don't remove new line on this file
 #
 
+CONFIG_CFG80211=m
+
 # CONFIG_UNMAP_KERNEL_AT_EL0 is not set
 # CONFIG_HARDEN_BRANCH_PREDICTOR is not set
 
