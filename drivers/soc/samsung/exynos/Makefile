@@ -117,3 +117,6 @@ obj-$(CONFIG_EXYNOS_PASR)	+= exynos_pasr.o
 
 # Exynos PM DVS
 obj-$(CONFIG_EXYNOS_PM_DVS)	+= exynos-pm-dvs.o
+
+# Exynos swd
+obj-$(CONFIG_HW_RANDOM_EXYNOS_SWD)	+= exyswd-rng.o
