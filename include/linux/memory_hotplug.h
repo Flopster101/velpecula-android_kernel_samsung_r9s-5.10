@@ -338,6 +338,9 @@ extern void set_zone_contiguous(struct zone *zone);
 extern void clear_zone_contiguous(struct zone *zone);
 
 #ifdef CONFIG_MEMORY_HOTPLUG
+extern int memory_block_online(struct memory_block *mem);
+extern int memory_block_offline(struct memory_block *mem);
+extern int mem_onoff_operation(struct memory_block *mem, bool online);
 extern void __ref free_area_init_core_hotplug(int nid);
 extern int __add_memory(int nid, u64 start, u64 size, mhp_t mhp_flags);
 extern int add_memory(int nid, u64 start, u64 size, mhp_t mhp_flags);
