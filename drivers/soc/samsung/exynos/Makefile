@@ -112,5 +112,8 @@ obj-$(CONFIG_EXYNOS_SYSTEM_EVENT)	+= sysevent.o sysevent_notif.o
 # Exynos Idle profiler
 obj-$(CONFIG_EXYNOS_IDLE_PROFILER)	+= exynos-idle-profiler.o
 
+# Exynos PASR
+obj-$(CONFIG_EXYNOS_PASR)	+= exynos_pasr.o
+
 # Exynos PM DVS
 obj-$(CONFIG_EXYNOS_PM_DVS)	+= exynos-pm-dvs.o
