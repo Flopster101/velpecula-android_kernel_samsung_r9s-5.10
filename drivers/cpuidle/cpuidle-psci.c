@@ -23,6 +23,7 @@
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
 #include <linux/string.h>
+#include <linux/reboot.h>
 
 #include <asm/cpuidle.h>
 #include <trace/hooks/cpuidle_psci.h>
@@ -357,6 +358,23 @@ deinit:
 	return ret;
 }
 
+static int psci_idle_reboot_notifier(struct notifier_block *this,
+				unsigned long event, void *_cmd)
+{
+	switch (event) {
+	case SYSTEM_POWER_OFF:
+	case SYS_RESTART:
+		cpuidle_pause();
+		break;
+	}
+
+	return NOTIFY_OK;
+}
+
+static struct notifier_block psci_idle_reboot_nb = {
+	.notifier_call = psci_idle_reboot_notifier,
+};
+
 /*
  * psci_idle_probe - Initializes PSCI cpuidle driver
  *
@@ -377,6 +395,10 @@ static int psci_cpuidle_probe(struct platform_device *pdev)
 	}
 
 	psci_idle_init_cpuhp();
+
+	register_reboot_notifier(&psci_idle_reboot_nb);
+	cpuidle_profile_init();
+
 	return 0;
 
 out_fail:

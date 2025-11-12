@@ -27,6 +27,9 @@
 #include <trace/hooks/cpuidle.h>
 
 #include "cpuidle.h"
+#if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
+#include <soc/samsung/debug-snapshot.h>
+#endif
 
 DEFINE_PER_CPU(struct cpuidle_device *, cpuidle_devices);
 DEFINE_PER_CPU(struct cpuidle_device, cpuidle_dev);
@@ -242,6 +245,9 @@ int cpuidle_enter_state(struct cpuidle_device *dev, struct cpuidle_driver *drv,
 
 	trace_cpu_idle(index, dev->cpu);
 	time_start = ns_to_ktime(local_clock());
+#if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
+	dbg_snapshot_cpuidle(drv->states[index].desc, index, 0, DSS_FLAG_IN);
+#endif
 
 	stop_critical_timings();
 	if (!(target_state->flags & CPUIDLE_FLAG_RCU_IDLE))
@@ -253,6 +259,10 @@ int cpuidle_enter_state(struct cpuidle_device *dev, struct cpuidle_driver *drv,
 
 	sched_clock_idle_wakeup_event();
 	time_end = ns_to_ktime(local_clock());
+#if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
+	dbg_snapshot_cpuidle(drv->states[index].desc, entered_state,
+			ktime_us_delta(time_end, time_start), DSS_FLAG_OUT);
+#endif
 	trace_cpu_idle(PWR_EVENT_EXIT, dev->cpu);
 	trace_android_vh_cpu_idle_exit(entered_state, dev);
 
