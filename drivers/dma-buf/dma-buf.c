@@ -32,6 +32,7 @@
 #include <uapi/linux/magic.h>
 
 #include "dma-buf-sysfs-stats.h"
+#include "dma-buf-trace.h"
 
 static DEFINE_MUTEX(dmabuf_list_mutex);
 static LIST_HEAD(dmabuf_list);
@@ -166,6 +167,8 @@ static void dma_buf_release(struct dentry *dentry)
 	dmabuf = dentry->d_fsdata;
 	if (unlikely(!dmabuf))
 		return;
+
+	dmabuf_trace_free(dmabuf);
 
 	BUG_ON(dmabuf->vmapping_counter);
 
@@ -505,6 +508,10 @@ static long dma_buf_ioctl(struct file *file,
 	case DMA_BUF_SET_NAME_A:
 	case DMA_BUF_SET_NAME_B:
 		return dma_buf_set_name(dmabuf, (const char __user *)arg);
+	case DMA_BUF_IOCTL_TRACK:
+		return dmabuf_trace_track_buffer(dmabuf);
+	case DMA_BUF_IOCTL_UNTRACK:
+		return dmabuf_trace_untrack_buffer(dmabuf);
 
 	default:
 		return -ENOTTY;
@@ -697,6 +704,8 @@ struct dma_buf *dma_buf_export(const struct dma_buf_export_info *exp_info)
 	ret = dma_buf_stats_setup(dmabuf);
 	if (ret)
 		goto err_sysfs;
+
+	dmabuf_trace_alloc(dmabuf);
 
 	return dmabuf;
 
@@ -1548,7 +1557,7 @@ error_unlock:
 
 DEFINE_SHOW_ATTRIBUTE(dma_buf_debug);
 
-static struct dentry *dma_buf_debugfs_dir;
+struct dentry *dma_buf_debugfs_dir;
 
 static int dma_buf_init_debugfs(void)
 {
