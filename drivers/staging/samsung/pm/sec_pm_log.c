@@ -50,7 +50,6 @@ static unsigned long curr_exynos_pm_qos_idx;
 static char pm_qos_exclusive_class[EXYNOS_PM_QOS_NUM_CLASSES] = {
 	[PM_QOS_DEVICE_THROUGHPUT] = 1,
 	[PM_QOS_DISPLAY_THROUGHPUT] = 1,
-	[PM_QOS_NETWORK_THROUGHPUT] = 1,
 };
 
 struct proc_dir_entry *sec_pm_log_parent;
@@ -146,7 +145,6 @@ static int exynos_pm_qos_seq_show(struct seq_file *m, void *v)
 		"CSIS_THROUGHPUT", "CSIS_THROUGHPUT_MAX",
 		"ISP_THROUGHPUT", "ISP_THROUGHPUT_MAX",
 		"MFC1_THROUGHPUT", "MFC1_THROUGHPUT_MAX",
-		"NETWORK_THROUGHPUT",
 	};
 
 	int i = *(loff_t *)v;
