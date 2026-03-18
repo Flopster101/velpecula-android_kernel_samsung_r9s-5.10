@@ -592,22 +592,6 @@ static struct exynos_pm_qos_object mfc1_throughput_max_pm_qos = {
 	.name = "mfc1_throughput_max",
 };
 
-#if IS_ENABLED(CONFIG_ARGOS)
-static BLOCKING_NOTIFIER_HEAD(network_throughput_notifier);
-static struct exynos_pm_qos_constraints network_tput_constraints = {
-	.list = PLIST_HEAD_INIT(network_tput_constraints.list),
-	.target_value = PM_QOS_NETWORK_THROUGHPUT_DEFAULT_VALUE,
-	.default_value = PM_QOS_NETWORK_THROUGHPUT_DEFAULT_VALUE,
-	.no_constraint_value = PM_QOS_NETWORK_THROUGHPUT_DEFAULT_VALUE,
-	.type = EXYNOS_PM_QOS_MAX,
-	.notifiers = &network_throughput_notifier,
-};
-static struct exynos_pm_qos_object network_throughput_pm_qos = {
-	.constraints = &network_tput_constraints,
-	.name = "network_throughput",
-};
-#endif
-
 static struct exynos_pm_qos_object *exynos_pm_qos_array[] = {
 	&null_exynos_pm_qos,
 	&network_lat_pm_qos,
@@ -645,9 +629,6 @@ static struct exynos_pm_qos_object *exynos_pm_qos_array[] = {
 	&isp_throughput_max_pm_qos,
 	&mfc1_throughput_pm_qos,
 	&mfc1_throughput_max_pm_qos,
-#if IS_ENABLED(CONFIG_ARGOS)
-	&network_throughput_pm_qos,
-#endif
 };
 
 static ssize_t exynos_pm_qos_power_write(struct file *filp, const char __user *buf,
