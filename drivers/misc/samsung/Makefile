@@ -38,6 +38,3 @@ obj-y				+= optics/
 
 # vision drivers
 obj-${CONFIG_VISION_SUPPORT}	+= vision/
-
-# mcps module.
-obj-$(CONFIG_MCPS)	+= mcps/
