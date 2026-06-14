@@ -183,8 +183,6 @@ int pasr_get_segment_info(struct pasr_dev *pasr)
 	end = zone_end_pfn(movable);
 	for (pfn = ALIGN_DOWN(movable->zone_start_pfn, PAGES_PER_SECTION);
 			pfn < end; pfn += PAGES_PER_SECTION) {
-		if (!pfn_present(pfn))
-			continue;
 		mem = find_memory_block(__pfn_to_section(pfn));
 		if (!mem)
 			continue;
