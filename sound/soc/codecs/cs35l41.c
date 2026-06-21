@@ -1261,7 +1261,7 @@ static const struct cs35l41_global_fs_config cs35l41_fs_rates[] = {
 	{ 32000,	0x13 },
 };
 
-static int cs35l41_pcm_mute(struct snd_soc_dai *dai, int mute)
+static int cs35l41_pcm_mute(struct snd_soc_dai *dai, int mute, int direction)
 {
 	struct cs35l41_private *cs35l41 =
 				  snd_soc_component_get_drvdata(dai->component);
@@ -1943,11 +1943,12 @@ static void cs35l41_component_remove(struct snd_soc_component *component)
 }
 
 static const struct snd_soc_dai_ops cs35l41_ops = {
-	.digital_mute = cs35l41_pcm_mute,
+	.mute_stream = cs35l41_pcm_mute,
 	.startup = cs35l41_pcm_startup,
 	.set_fmt = cs35l41_set_dai_fmt,
 	.hw_params = cs35l41_pcm_hw_params,
 	.set_sysclk = cs35l41_dai_set_sysclk,
+	.no_capture_mute = 1,
 };
 
 static struct snd_soc_dai_driver cs35l41_dai[] = {
