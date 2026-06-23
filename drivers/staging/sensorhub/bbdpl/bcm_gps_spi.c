@@ -481,16 +481,14 @@ static const struct file_operations bcm_spi_fops = {
  * bcm4773_hello - wakeup chip by toggling mcu_req while monitoring mcu_resp to check if awake
  *
  */
-static unsigned long init_time;
 unsigned long bcm_clock_get_ms(void)
 {
-	struct timespec t;
+	struct timespec64 t;
 	unsigned long now;
+	static unsigned long init_time;
 
-	//do_gettimeofday(&t);
-	//now = t.tv_usec / 1000 + t.tv_sec * 1000;
-	t = ktime_to_timespec(ktime_get_boottime());
-	now = timespec_to_ns(&t);
+	ktime_get_boottime_ts64(&t);
+	now = timespec64_to_ns(&t);
 	if (init_time == 0)
 		init_time = now;
 
@@ -907,9 +905,9 @@ static void bcm_rxtx_work_func(struct work_struct *work)
 		//pr_info("[SSPBBD] %s - host_req %d\n", __func__,ret);
 		if ( ret ) {
 #ifdef DEBUG_1HZ_STAT
-			struct timespec ts;
+			struct timespec64 ts;
 			if (stat1hz.ts_irq) {
-				ts = ktime_to_timespec(ktime_get_boottime());
+				ktime_get_boottime_ts64(&ts);
 				ts_rx_start = ts.tv_sec * 1000000000ULL
 					+ ts.tv_nsec;
 			}
@@ -920,7 +918,7 @@ static void bcm_rxtx_work_func(struct work_struct *work)
 #ifdef DEBUG_1HZ_STAT
 			bbd_update_stat(STAT_RX_SSI, avail);
 			if (ts_rx_start && !gpio_get_value(priv->host_req)) {
-				ts = ktime_to_timespec(ktime_get_boottime());
+				ktime_get_boottime_ts64(&ts);
 				ts_rx_end = ts.tv_sec * 1000000000ULL
 					+ ts.tv_nsec;
 			}
