@@ -704,16 +704,14 @@ static unsigned int bbd_common_poll(struct file *filp, poll_table *wait)
  * @buf: contains sensor packet coming from gpsd/lhd
  *
  */
-static unsigned long init_time = 0;
 static unsigned long clock_get_ms(void)
 {
-	struct timespec t;
+	struct timespec64 t;
 	unsigned long now;
+	static unsigned long init_time;
 
-	//do_gettimeofday(&t);
-	//now = t.tv_usec / 1000 + t.tv_sec * 1000;
-	t = ktime_to_timespec(ktime_get_boottime());
-	now = timespec_to_ns(&t) / NSEC_PER_MSEC;
+	ktime_get_boottime_ts64(&t);
+	now = t.tv_nsec / 1000000 + t.tv_sec * 1000;
 	if (init_time == 0)
 		init_time = now;
 
@@ -1181,11 +1179,11 @@ static const struct file_operations bbd_fops[BBD_DEVICE_INDEX] = {
 int bbd_init(struct device *dev)
 {
 	int minor, ret = -ENOMEM;
-	struct timespec ts1;
+	struct timespec64 ts1;
 	unsigned long start, elapsed;
 	dev_t devno = 0;
 
-	ts1 = ktime_to_timespec(ktime_get_boottime());
+	ktime_get_boottime_ts64(&ts1);
 	start = ts1.tv_sec * 1000000000ULL + ts1.tv_nsec;
 
 	/* Initialize BBD device */
@@ -1286,7 +1284,7 @@ int bbd_init(struct device *dev)
 		goto unregister_pm;
 	}
 #endif
-	ts1 = ktime_to_timespec(ktime_get_boottime());
+	ktime_get_boottime_ts64(&ts1);
 	elapsed = (ts1.tv_sec * 1000000000ULL + ts1.tv_nsec) - start;
 	pr_info("BBD:%s %lu nsec elapsed\n", __func__, elapsed);
 
