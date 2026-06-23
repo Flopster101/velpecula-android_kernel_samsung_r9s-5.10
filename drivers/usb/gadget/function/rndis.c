@@ -39,7 +39,9 @@
 
 #include "rndis.h"
 
+/* Max num of REMOTE_NDIS_PACKET_MSGs received in a single transfer */
 int rndis_ul_max_pkt_per_xfer_rcvd;
+/* Max size of bus transfer received */
 int rndis_ul_max_xfer_size_rcvd;
 u8 g_max_pkt_per_xfer;
 
@@ -642,13 +644,17 @@ static int rndis_set_response(struct rndis_params *params,
 	rndis_set_cmplt_type *resp;
 	rndis_resp_t *r;
 
+	BufLength = le32_to_cpu(buf->InformationBufferLength);
+	BufOffset = le32_to_cpu(buf->InformationBufferOffset);
+	if ((BufLength > RNDIS_MAX_TOTAL_SIZE) ||
+	    (BufOffset > RNDIS_MAX_TOTAL_SIZE) ||
+	    (BufOffset + 8 >= RNDIS_MAX_TOTAL_SIZE))
+		    return -EINVAL;
+
 	r = rndis_add_response(params, sizeof(rndis_set_cmplt_type));
 	if (!r)
 		return -ENOMEM;
 	resp = (rndis_set_cmplt_type *)r->buf;
-
-	BufLength = le32_to_cpu(buf->InformationBufferLength);
-	BufOffset = le32_to_cpu(buf->InformationBufferOffset);
 
 #ifdef	VERBOSE_DEBUG
 	pr_debug("%s: Length: %d\n", __func__, BufLength);
@@ -753,7 +759,6 @@ static int rndis_indicate_status_msg(struct rndis_params *params, u32 status)
 
 int rndis_signal_connect(struct rndis_params *params)
 {
-	pr_info("%s: add spinlock for list\n", __func__);
 	params->media_state = RNDIS_MEDIA_STATE_CONNECTED;
 	return rndis_indicate_status_msg(params, RNDIS_STATUS_MEDIA_CONNECT);
 }
@@ -1023,7 +1028,6 @@ void rndis_add_hdr(struct sk_buff *skb)
 	header->DataLength = cpu_to_le32(skb->len - sizeof(*header));
 }
 EXPORT_SYMBOL_GPL(rndis_add_hdr);
-
 
 void rndis_free_response(struct rndis_params *params, u8 *buf)
 {

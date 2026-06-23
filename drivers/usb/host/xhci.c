@@ -137,6 +137,9 @@ int xhci_halt(struct xhci_hcd *xhci)
 {
 	int ret, i, retry = 5;
 	xhci_dbg_trace(xhci, trace_xhci_dbg_init, "// Halt the HC");
+#ifdef CONFIG_USB_DEBUG_DETAILED_LOG
+	xhci_info(xhci, "%s\n", __func__);
+#endif
 	xhci_quiesce(xhci);
 
 	ret = xhci_handshake(&xhci->op_regs->status,
@@ -147,7 +150,7 @@ int xhci_halt(struct xhci_hcd *xhci)
 			xhci_info(xhci, "Resetting HCD\n");
 			/* Reset the internal HC memory state and registers. */
 			for (i = 0; i < retry; i++) {
-				ret = xhci_reset(xhci);
+				ret = xhci_reset(xhci, XHCI_RESET_SHORT_USEC);
 				if (!ret) {
 					xhci_info(xhci, "Reset complete\n");
 					ret = xhci_handshake(&xhci->op_regs->status,
@@ -1708,8 +1711,10 @@ static int xhci_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 
 	/* Make sure the URB hasn't completed or been unlinked already */
 	ret = usb_hcd_check_unlink_urb(hcd, urb, status);
-	if (ret)
+	if (ret) {
+		xhci_info(xhci, "%s check unlink ret=%d\n", __func__, ret);
 		goto done;
+	}
 
 	/* give back URB now if we can't queue it for cancel */
 	vdev = xhci->devs[urb->dev->slot_id];
@@ -1771,6 +1776,9 @@ static int xhci_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 					urb_priv->td[i].start_seg,
 					urb_priv->td[i].first_trb));
 
+	xhci_info(xhci, "%s num_tds %d : num_tds_done %d\n", __func__,
+		urb_priv->num_tds, urb_priv->num_tds_done);
+
 	for (; i < urb_priv->num_tds; i++) {
 		td = &urb_priv->td[i];
 		/* TD can already be on cancelled list if ep halted on it */
@@ -1784,6 +1792,8 @@ static int xhci_urb_dequeue(struct usb_hcd *hcd, struct urb *urb, int status)
 	/* Queue a stop endpoint command, but only if this is
 	 * the first cancellation to be handled.
 	 */
+
+	xhci_info(xhci, "%s ep_state=%d\n", __func__, ep->ep_state);
 	if (!(ep->ep_state & EP_STOP_CMD_PENDING)) {
 		command = xhci_alloc_command(xhci, false, GFP_ATOMIC);
 		if (!command) {
@@ -4312,6 +4322,7 @@ static int xhci_setup_device(struct usb_hcd *hcd, struct usb_device *udev,
 	xhci_dbg_trace(xhci, trace_xhci_dbg_address,
 		       "Internal device address = %d",
 		       le32_to_cpu(slot_ctx->dev_state) & DEV_ADDR_MASK);
+
 out:
 	mutex_unlock(&xhci->mutex);
 	if (command) {

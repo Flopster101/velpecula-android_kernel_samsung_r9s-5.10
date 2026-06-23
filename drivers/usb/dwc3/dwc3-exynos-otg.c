@@ -39,7 +39,7 @@
 #endif
 #include "../../base/base.h"
 #if defined(CONFIG_OTG_CDP_SUPPORT)
-#include "../notify_lsi/sec_battery_common.h"
+#include <linux/battery/sec_battery_common.h>
 #endif
 #if IS_ENABLED(CONFIG_USB_EXYNOS_TPMON_MODULE)
 #include "exynos_usb_tpmon.h"
@@ -47,6 +47,14 @@
 #include <linux/usb/composite.h>
 #include <linux/reboot.h>
 #include "dwc3-exynos.h"
+
+#if IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET)
+#include <linux/usb/f_ss_mon_gadget.h>
+#endif
+
+#if IS_ENABLED(CONFIG_USB_NOTIFY_LAYER)
+#include <linux/usb_notify.h>
+#endif
 
 #define OTG_NO_CONNECT		0
 #define OTG_CONNECT_ONLY	1
@@ -298,14 +306,10 @@ static void dwc3_int_lock_qos_work(struct work_struct *data)
 	if (dotg->pm_qos_int_val) {
 		if (exynos->is_perf) {
 			dev_info(dev, "int pm_qos set value = %d\n", dotg->pm_qos_int_val);
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
 			exynos_pm_qos_update_request(&dotg->pm_qos_int_req, dotg->pm_qos_int_val);
-#endif
 		} else {
 			dev_info(dev, "Reset int pm_qos setting\n");
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
 			exynos_pm_qos_update_request(&dotg->pm_qos_int_req, 0);
-#endif
 		}
 	}
 }
@@ -338,12 +342,17 @@ void dwc3_otg_pm_ctrl(struct dwc3_exynos *dwc_exynos, int onoff)
 	dwc3_otg_qos_lock(dwc_exynos, onoff);
 }
 
-static void usb3_phy_control(struct dwc3_otg *dotg, int on)
+/*
+ * owner 0 - USB
+ * owner 1 - DP
+ */
+static void usb3_phy_control(struct dwc3_otg *dotg,
+		int owner, int on)
 {
 	struct dwc3	*dwc = dotg->dwc;
 	struct device	*dev = dwc->dev;
 
-	dev_info(dev, "%s, USB3.0 PHY %s\n", __func__, on ? "on" : "off");
+	dev_info(dev, "USB3.0 PHY %s\n", on ? "on" : "off");
 
 	if (on) {
 		dwc3_core_susphy_set(dwc, 0);
@@ -394,11 +403,11 @@ void usb_power_notify_control(int owner, int on)
 		dev = dwc->dev;
 	} else {
 		pr_err("%s dwc or dotg or dev NULL\n", __func__);
-		return;
+		goto err;
 	}
 
 	if (dwc->maximum_speed == USB_SPEED_HIGH) {
-		dev_info(dev, "%s, Ignore USB3.0 phy control.\n");
+		dev_info(dev, "%s, Ignore USB3.0 phy control.\n", __func__);
 		return;
 	}
 
@@ -410,33 +419,23 @@ void usb_power_notify_control(int owner, int on)
 	owner_bit = (1 << owner);
 
 	if (on) {
-		if (dotg->combo_phy_control == 0) {
-			if (dotg->pm_qos_hsi0_val) {
-				dev_info(dev, "pm_qos set value = %d\n",
-						dotg->pm_qos_hsi0_val);
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-				exynos_pm_qos_update_request(&dotg->pm_qos_hsi0_req,
-						dotg->pm_qos_hsi0_val);
-#endif
-			}
-			usb3_phy_control(dotg, 1);
+		if (dotg->combo_phy_control) {
+			dotg->combo_phy_control |= owner_bit;
+			goto out;
+		} else {
+			usb3_phy_control(dotg, owner, on);
+			dotg->combo_phy_control |= owner_bit;
 		}
-		dotg->combo_phy_control |= owner_bit;
 	} else {
 		dotg->combo_phy_control &= ~(owner_bit);
-		if (dotg->combo_phy_control == 0) {
-			if (dotg->pm_qos_hsi0_val) {
-				dev_info(dev, "Reset pm_qos setting\n");
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-				exynos_pm_qos_update_request(&dotg->pm_qos_hsi0_req, 0);
-#endif
-			}
-			usb3_phy_control(dotg, 0);
-		}
+
+		if (dotg->combo_phy_control == 0)
+			usb3_phy_control(dotg, owner, on);
 	}
 
+out:
 	mutex_unlock(&dotg->lock);
-
+err:
 	return;
 }
 EXPORT_SYMBOL(usb_power_notify_control);
@@ -473,7 +472,7 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 	struct device	*dev = dotg->dwc->dev;
 	struct dwc3_exynos *exynos = dotg->exynos;
 	struct device	*exynos_dev = exynos->dev;
-	int ret = 0;
+	int ret = 0, i;
 	int ret1 = -1;
 	int wait_counter = 0;
 
@@ -496,13 +495,6 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 		otg_connection = 1;
 		dwc->gadget->deactivated = true;
 		pr_info("%s: deactivate gadget!\n", __func__);
-		if (dotg->pm_qos_hsi0_val) {
-			dev_info(dev, "pm_qos set value = %d\n", dotg->pm_qos_hsi0_val);
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-			exynos_pm_qos_update_request(&dotg->pm_qos_hsi0_req,
-							dotg->pm_qos_hsi0_val);
-#endif
-		}
 
 #if defined(CONFIG_OTG_CDP_SUPPORT)
 		/* vbus control test */
@@ -529,17 +521,12 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 		if (ret < 0) {
 			dev_err(dwc->dev, "%s: failed to initialize exynos: %d\n",
 					__func__, ret);
-			pm_runtime_set_suspended(exynos_dev);
-			goto err1;
 		}
-		pr_info("core RPM Usage Count: %d\n", dev->power.usage_count);
-		pr_info("core RPM runtime_status: %d\n", dev->power.runtime_status);
 		ret = pm_runtime_get_sync(dev);
 		if (ret < 0) {
-			dev_err(dwc->dev, "%s: failed to initialize core: %d\n",
-					__func__, ret);
-			pm_runtime_set_suspended(dev);
-			goto err2;
+			dev_err(dwc->dev, "%s: failed to initialize core\n",
+					__func__);
+			goto err;
 		}
 
 		dwc3_otg_phy_tune(fsm);
@@ -548,18 +535,26 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 
 		dwc3_otg_set_host_mode(dotg);
 
+		dwc3_core_susphy_set(dwc, 1);
 		exynos->usb_host_ready = true;
 
 		ret = platform_device_add(dwc->xhci);
 		if (ret) {
 			dev_err(dev, "%s: cannot add xhci\n", __func__);
-			goto err2;
+			goto err;
 		}
 
+#if IS_ENABLED(CONFIG_IF_CB_MANAGER)
+		usbpd_set_host_on(dotg->man, on);
+#endif
 	} else {
 		otg_connection = 0;
+
 		exynos->usb_host_ready = false;
 
+#if IS_ENABLED(CONFIG_IF_CB_MANAGER)
+		usbpd_set_host_on(dotg->man, on);
+#endif
 		if (dotg->dwc3_suspended == USB_SUSPEND_PREPARE) {
 			pr_info("%s: wait resume completion\n", __func__);
 			ret1 = wait_for_completion_timeout(&dotg->resume_cmpl,
@@ -568,7 +563,7 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 
 #ifdef CONFIG_SND_EXYNOS_USB_AUDIO
 		/* USB audio disconnect progressing */
-		for (wait_counter = 0; wait_counter < 1000; wait_counter += 100) {
+		for (i = 0; i < 1000; i += 100) {
 			if (usb_audio_connection) {
 				usleep_range(100000, 110000);
 				pr_info("%s: wait audio	disconnect\n", __func__);
@@ -581,11 +576,10 @@ static int dwc3_otg_start_host(struct otg_fsm *fsm, int on)
 
 		platform_device_del(dwc->xhci);
 		dwc->xhci->dev.p->dead = 0;
-err2:
-		pm_runtime_put_sync_suspend(dev);
-err1:
-		pm_runtime_put_sync_suspend(exynos_dev);
 
+		pm_runtime_put_sync_suspend(dev);
+		pm_runtime_put_sync_suspend(exynos_dev);
+err:
 		dwc->gadget->deactivated = false;
 		pr_info("%s: activate gadget!\n", __func__);
 		otg_connection = 0;
@@ -596,12 +590,6 @@ err1:
 		psy_do_property("otg", set, POWER_SUPPLY_PROP_ONLINE, val);
 		exynos_usbdrd_cdp_set(dwc->usb2_generic_phy, 0);
 #endif
-		if (dotg->pm_qos_hsi0_val) {
-			dev_info(dev, "pm_qos reset\n");
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-			exynos_pm_qos_update_request(&dotg->pm_qos_hsi0_req, 0);
-#endif
-		}
 	}
 	__pm_relax(dotg->wakelock);
 	return ret;
@@ -627,9 +615,7 @@ static void retry_configuration(struct timer_list *t)
 	struct dwc3_exynos *exynos = from_timer(exynos, t, usb_connect_timer);
 	struct usb_gadget *gadget = exynos->dwc->gadget;
 	struct usb_composite_dev *cdev = get_gadget_data(gadget);
-	struct dwc3 *dwc = exynos->dwc;
 	u8 state;
-	u32 reg = 0;
 
 	pr_info("%s: +++\n", __func__);
 
@@ -647,7 +633,8 @@ static void retry_configuration(struct timer_list *t)
 	}
 
 	state = dwc3_otg_get_link_state(exynos->dwc);
-	if (state == DWC3_LINK_STATE_CMPLY || state == DWC3_LINK_STATE_LPBK) {
+	if (state == DWC3_LINK_STATE_CMPLY || state == DWC3_LINK_STATE_LPBK ||
+		state == DWC3_LINK_STATE_U3) {
 		exynos->retry_cnt = 0;
 		pr_info("%s: Don't retry in compliance mode\n", __func__);
 		return;
@@ -676,12 +663,6 @@ static void retry_configuration(struct timer_list *t)
 	} else {
 		exynos->retry_cnt = 0;
 		pr_info("%s: already configuration done!!\n", __func__);
-
-		/* On 2.30a and above this bit enables U3/L2-L1 Suspend Events */
-		reg = dwc3_readl(dwc->regs, DWC3_DEVTEN);
-		if (!DWC3_VER_IS_PRIOR(DWC3, 230A))
-			reg |= DWC3_DEVTEN_U3L2L1SUSPEN;
-		dwc3_writel(dwc->regs, DWC3_DEVTEN, reg);
 		return;
 	}
 
@@ -750,19 +731,13 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 
 	dev_info(dev, "Turn %s gadget %s\n",
 			on ? "on" : "off", otg->gadget->name);
-
+#if IS_ENABLED(CONFIG_USB_CONFIGFS_F_SS_MON_GADGET)
+	vbus_session_notify(dwc->gadget, on, EAGAIN);
+#endif
 	if (on) {
 		__pm_stay_awake(dotg->wakelock);
-		if (dotg->pm_qos_hsi0_val) {
-			dev_info(dev, "pm_qos set value = %d\n", dotg->pm_qos_hsi0_val);
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-			exynos_pm_qos_update_request(&dotg->pm_qos_hsi0_req,
-							dotg->pm_qos_hsi0_val);
-#endif
-		}
 		exynos->vbus_state = true;
-		dwc->ev_buf->flags |= BIT(20);
-		pr_info("%s: set BIT(20) event buffer flags\n", __func__);
+		dwc->imod_interval = 1;
 		while (dwc->gadget_driver == NULL) {
 			wait_counter++;
 			usleep_range(100, 200);
@@ -787,19 +762,15 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		}
 		dotg->dwc3_suspended = USB_NORMAL;
 
-		pr_info("core RPM Usage Count: %d\n", dev->power.usage_count);
-		pr_info("core RPM runtime_status: %d\n", dev->power.runtime_status);
 		ret = pm_runtime_get_sync(exynos_dev);
 		if (ret < 0) {
-			dev_err(dwc->dev, "%s: failed to initialize exynos: %d\n",
+			dev_err(dwc->dev, "%s: failed to initialize exynos : ret\n",
 					__func__, ret);
-			pm_runtime_set_suspended(exynos_dev);
 		}
 		ret = pm_runtime_get_sync(dev);
 		if (ret < 0) {
-			dev_err(dwc->dev, "%s: failed to initialize core: %d\n",
+			dev_err(dwc->dev, "%s: failed to initialize core : ret\n",
 					__func__, ret);
-			pm_runtime_set_suspended(dev);
 		}
 
 		dwc3_otg_phy_tune(fsm);
@@ -817,8 +788,7 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 				jiffies + CHG_CONNECTED_DELAY_TIME);
 	} else {
 		exynos->vbus_state = false;
-		dwc->ev_buf->flags &= ~BIT(20);
-		pr_info("%s: clear BIT(20) event buffer flags\n", __func__);
+		dwc->imod_interval = 0;
 #if IS_ENABLED(CONFIG_USB_EXYNOS_TPMON_MODULE)
 		usb_tpmon_close();
 #endif
@@ -851,7 +821,8 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 		 * we can extra work corresponding each functions by
 		 * the following function.
 		 */
-		dwc3_exynos_gadget_disconnect_proc(dwc);
+		if (exynos->config.is_not_vbus_pad)
+			dwc3_exynos_gadget_disconnect_proc(dwc);
 
 		extra_delay = dwc3_check_extra_work(dwc);
 		if (extra_delay)
@@ -859,12 +830,6 @@ static int dwc3_otg_start_gadget(struct otg_fsm *fsm, int on)
 
 		pm_runtime_put_sync_suspend(dev);
 		pm_runtime_put_sync_suspend(exynos_dev);
-		if (dotg->pm_qos_hsi0_val) {
-			dev_info(dev, "pm_qos reset\n");
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-			exynos_pm_qos_update_request(&dotg->pm_qos_hsi0_req, 0);
-#endif
-		}
 		__pm_relax(dotg->wakelock);
 	}
 
@@ -890,22 +855,25 @@ void dwc3_otg_run_sm(struct otg_fsm *fsm)
 	if (!dotg->ready)
 		return;
 
+	mutex_lock(&dwc->mutex);
 	for (i = 0; i < 100; i++) {
 		if (dotg->dwc3_suspended == USB_SUSPEND_PREPARE) {
 			pr_info("%s Waiting system resume!!\n", __func__);
-			usleep_range(5000, 5100);
+			msleep(50);
 		} else {
 			pr_info("%s System resume Done!!\n", __func__);
 			break;
 		}
 	}
 
-	mutex_lock(&dwc->mutex);
 	mutex_lock(&fsm->lock);
 
-	do {
+	for (i = 0; i < MAX_STATE_MACHINE_CNT; i++) {
 		state_changed = dwc3_otg_statemachine(fsm);
-	} while (state_changed > 0);
+		if (state_changed <= 0) break; // success
+	}
+	if (i == MAX_STATE_MACHINE_CNT)
+		pr_info("%s may be failed\n", __func__);
 
 	mutex_unlock(&fsm->lock);
 	mutex_unlock(&dwc->mutex);
@@ -1074,6 +1042,11 @@ dwc3_otg_store_b_sess(struct device *dev,
 	if (sscanf(buf, "%d", &b_sess_vld) != 1)
 		return -EINVAL;
 
+#if IS_ENABLED(CONFIG_USB_NOTIFY_LAYER)
+	if (is_blocked(get_otg_notify(), NOTIFY_BLOCK_TYPE_CLIENT))
+		return -EINVAL;
+#endif
+
 	fsm->b_sess_vld = !!b_sess_vld;
 
 	dwc3_otg_run_sm(fsm);
@@ -1104,6 +1077,11 @@ dwc3_otg_store_id(struct device *dev,
 
 	if (sscanf(buf, "%d", &id) != 1)
 		return -EINVAL;
+
+#if IS_ENABLED(CONFIG_USB_NOTIFY_LAYER)
+	if (is_blocked(get_otg_notify(), NOTIFY_BLOCK_TYPE_HOST))
+		return -EINVAL;
+#endif
 
 	fsm->id = !!id;
 
@@ -1405,32 +1383,18 @@ int dwc3_exynos_otg_init(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 	exynos->dotg = dotg;
 	dotg->dwc = dwc;
 	dotg->exynos = exynos;
-	dev_info(dwc->dev, "%s, dotg = %8x\n", __func__, exynos->dotg);
-
-	ret = of_property_read_u32(dwc->dev->of_node,
-				"usb-pm-qos-hsi0", &dotg->pm_qos_hsi0_val);
-	if (ret < 0) {
-		dev_err(dwc->dev, "couldn't read usb-pm-qos-hsi0 %s node, error = %d\n",
-					dwc->dev->of_node->name, ret);
-		dotg->pm_qos_hsi0_val = 0;
-	} else {
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
-		exynos_pm_qos_add_request(&dotg->pm_qos_hsi0_req,
-					PM_QOS_HSI0_THROUGHPUT, 0);
-#endif
-	}
+	dev_info(dwc->dev, "%s, dotg = %pK\n", __func__, exynos->dotg);
 
 	ret = of_property_read_u32(dwc->dev->of_node,
 				"usb-pm-qos-int", &dotg->pm_qos_int_val);
 	if (ret < 0) {
-		dev_err(dwc->dev, "couldn't read usb-pm-qos-int %s node, error = %d\n",
-					dwc->dev->of_node->name, ret);
+		dev_err(dwc->dev,
+				"couldn't read usb-pm-qos-int %s node, error = %d\n",
+				dwc->dev->of_node->name, ret);
 		dotg->pm_qos_int_val = 0;
 	} else {
-#if IS_ENABLED(CONFIG_EXYNOS_PM_QOS) || IS_ENABLED(CONFIG_EXYNOS_PM_QOS_MODULE)
 		exynos_pm_qos_add_request(&dotg->pm_qos_int_req,
-					PM_QOS_DEVICE_THROUGHPUT, 0);
-#endif
+				PM_QOS_DEVICE_THROUGHPUT, 0);
 	}
 
 	dotg->ext_otg_ops = ops;
@@ -1470,6 +1434,12 @@ int dwc3_exynos_otg_init(struct dwc3 *dwc, struct dwc3_exynos *exynos)
 	dotg->dwc3_suspended = USB_NORMAL;
 	dotg->pm_nb.notifier_call = dwc3_otg_pm_notifier;
 	register_pm_notifier(&dotg->pm_nb);
+
+#if IS_ENABLED(CONFIG_IF_CB_MANAGER)
+	dotg->usb_d.data = (void *)dotg;
+	dotg->man = register_usb(&dotg->usb_d);
+#endif
+
 	/* register_usb_is_connect(otg_is_connect); */
 
 	exynos->int_qos_lock_wq = alloc_ordered_workqueue("usb_int_qos_wq",
