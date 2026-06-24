@@ -5282,45 +5282,6 @@
 };
 
 / {
-	fragment@sec_debug {
-		target-path = "/";
-		__overlay__ {
-
-			sec_debug {
-				compatible = "samsung,sec_debug";
-				status = "okay";
-				memory-region = <&sec_debug_next>, <&ram_base>;
-			};
-		};
-	};
-};
-
-/ {
-	fragment@sec_debug_built {
-		target-path = "/";
-		__overlay__ {
-
-			sec_debug_built {
-				compatible = "samsung,sec_debug_built";
-				status = "okay";
-				memory-region = <&sec_debug_next>;
-			};
-		};
-	};
-};
-
-&reserved_memory {
-	sec_debug_next: sec_debug_next {
-		reg = <0x00 0x91200000 0x800000>;
-		no-map;
-	};
-	ram_base: ram_base {
-		reg = <0x00 0x80000000 0x1000>;
-		no-map;
-	};
-};
-
-/ {
 	fragment@sec_wakeup_cpu_allocator {
 		target-path = "/";
 		__overlay__ {
