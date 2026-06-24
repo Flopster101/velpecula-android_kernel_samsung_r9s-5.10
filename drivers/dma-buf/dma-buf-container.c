@@ -141,12 +141,6 @@ static void dmabuf_container_unmap_dma_buf(struct dma_buf_attachment *attach,
 {
 }
 
-static void *dmabuf_container_dma_buf_kmap(struct dma_buf *dmabuf,
-					   unsigned long offset)
-{
-	return NULL;
-}
-
 static int dmabuf_container_mmap(struct dma_buf *dmabuf,
 				 struct vm_area_struct *vma)
 {
@@ -159,7 +153,6 @@ static struct dma_buf_ops dmabuf_container_dma_buf_ops = {
 	.map_dma_buf = dmabuf_container_map_dma_buf,
 	.unmap_dma_buf = dmabuf_container_unmap_dma_buf,
 	.release = dmabuf_container_dma_buf_release,
-	.map = dmabuf_container_dma_buf_kmap,
 	.mmap = dmabuf_container_mmap,
 };
 
