@@ -226,7 +226,7 @@ static const struct attribute_group cpuidle_profile_group = {
 	.attrs = cpuidle_profile_attrs,
 };
 
-int __init cpuidle_profile_init(void)
+int cpuidle_profile_init(void)
 {
 	struct class *idle_class;
 	struct device *dev;
