@@ -26,6 +26,8 @@
 #include <linux/sched/debug.h>
 #include <linux/suspend.h>
 
+#include <soc/samsung/debug-snapshot.h>
+
 #include "smpboot.h"
 #include "sched/smp.h"
 
@@ -393,7 +395,11 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 			}
 
 			csd_lock_record(csd);
+			dbg_snapshot_irq(DSS_FLAG_SMP_CALL_FN,
+				func, NULL, 0, DSS_FLAG_IN);
 			func(info);
+			dbg_snapshot_irq(DSS_FLAG_SMP_CALL_FN,
+				func, NULL, 0, DSS_FLAG_OUT);
 			csd_unlock(csd);
 			csd_lock_record(NULL);
 		} else {
@@ -424,7 +430,11 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 
 				csd_lock_record(csd);
 				csd_unlock(csd);
+				dbg_snapshot_irq(DSS_FLAG_SMP_CALL_FN,
+					func, NULL, 0, DSS_FLAG_IN);
 				func(info);
+				dbg_snapshot_irq(DSS_FLAG_SMP_CALL_FN,
+					func, NULL, 0, DSS_FLAG_OUT);
 				csd_lock_record(NULL);
 			} else if (type == CSD_TYPE_IRQ_WORK) {
 				irq_work_single(csd);

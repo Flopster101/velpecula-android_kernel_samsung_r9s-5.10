@@ -42,6 +42,8 @@
 #include <linux/freezer.h>
 #include <linux/compat.h>
 
+#include <soc/samsung/debug-snapshot.h>
+
 #include <linux/uaccess.h>
 
 #include <trace/events/timer.h>
@@ -1583,9 +1585,9 @@ static void __run_hrtimer(struct hrtimer_cpu_base *cpu_base,
 	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
 	trace_hrtimer_expire_entry(timer, now);
 	expires_in_hardirq = lockdep_hrtimer_enter(timer);
-
+	dbg_snapshot_hrtimer(timer, now, fn, DSS_FLAG_IN);
 	restart = fn(timer);
-
+	dbg_snapshot_hrtimer(timer, now, fn, DSS_FLAG_OUT);
 	lockdep_hrtimer_exit(expires_in_hardirq);
 	trace_hrtimer_expire_exit(timer);
 	raw_spin_lock_irq(&cpu_base->lock);
