@@ -14,9 +14,11 @@
 #ifndef DEBUG_SNAPSHOT_H
 #define DEBUG_SNAPSHOT_H
 
+#include <linux/workqueue.h>
 #include <dt-bindings/soc/samsung/debug-snapshot-def.h>
 #if IS_ENABLED(CONFIG_DEBUG_SNAPSHOT)
 #include <linux/sched/clock.h>
+#include <asm/barrier.h>
 
 struct clk;
 struct dbg_snapshot_helper_ops;
@@ -60,7 +62,7 @@ extern int dbg_snapshot_get_freq_idx(const char *name);
 
 #define dbg_snapshot_irq_var(v) do { v = local_clock(); } while (0)
 extern void dbg_snapshot_task(int cpu, void *v_task);
-extern void dbg_snapshot_work(void *worker, void *v_task, void *fn, int en);
+extern void dbg_snapshot_work(void *worker, void *v_task, work_func_t fn, int en);
 extern void dbg_snapshot_cpuidle(char *modes, unsigned int state, s64 diff, int en);
 extern void dbg_snapshot_cpuidle_mod(char *modes, unsigned int state, s64 diff, int en);
 extern void dbg_snapshot_irq(int irq, void *fn, void *val, unsigned long long time,
@@ -80,7 +82,6 @@ extern void dbg_snapshot_freq(int type, unsigned int old_freq,
 				unsigned int target_freq, int en);
 extern void dbg_snapshot_dm(int type, unsigned int min, unsigned int max,
 				s32 wait_t, s32 t);
-extern void dbg_snapshot_spinlock(void *lock, int en);
 extern void dbg_snapshot_printk(const char *fmt, ...);
 
 #define dss_extern_get_log_by_cpu(item)					\
@@ -115,7 +116,6 @@ static inline void dbg_snapshot_spin_func(void) { do { wfi(); } while (1); }
 #define dbg_snapshot_regulator(a, b, c, d, e, f)	do { } while (0)
 #define dbg_snapshot_thermal(a, b, c, d)	do { } while (0)
 #define dbg_snapshot_irq(a, b, c, d, e)		do { } while (0)
-#define dbg_snapshot_spinlock(a, b)		do { } while (0)
 #define dbg_snapshot_clk(a, b, c, d)		do { } while (0)
 #define dbg_snapshot_pmu(a, b, c)		do { } while (0)
 #define dbg_snapshot_freq(a, b, c, d)		do { } while (0)

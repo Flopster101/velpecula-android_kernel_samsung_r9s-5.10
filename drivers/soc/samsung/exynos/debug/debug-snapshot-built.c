@@ -1,14 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0+
 /*
  * Copyright (c) 2020 Samsung Electronics Co., Ltd.
  *		http://www.samsung.com
- *
- * Debug-SnapShot: Debug Framework for Ramdump based debugging method
- * The original code is Exynos-Snapshot for Exynos SoC
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License version 2 as
- * published by the Free Software Foundation.
  */
+
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/version.h>
@@ -23,8 +18,8 @@
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/libfdt.h>
+#include <linux/ftrace.h>
 #include <linux/pstore_ram.h>
-#include <asm/ftrace.h>
 
 #include "debug-snapshot-local.h"
 
@@ -69,7 +64,7 @@ void dbg_snapshot_task(int cpu, void *v_task)
 			TASK_COMM_LEN - 1);
 }
 
-void dbg_snapshot_work(void *worker, void *v_task, void *fn, int en)
+void dbg_snapshot_work(void *worker, void *v_task, work_func_t fn, int en)
 {
 	int cpu = raw_smp_processor_id();
 	unsigned long i;
@@ -86,11 +81,11 @@ void dbg_snapshot_work(void *worker, void *v_task, void *fn, int en)
 	orig_dss_log->work[cpu][i].time = cpu_clock(cpu);
 	orig_dss_log->work[cpu][i].worker = (struct worker *)worker;
 	strncpy(orig_dss_log->work[cpu][i].task_comm, task->comm, TASK_COMM_LEN - 1);
-	orig_dss_log->work[cpu][i].fn = (work_func_t)fn;
+	orig_dss_log->work[cpu][i].fn = fn;
 	orig_dss_log->work[cpu][i].en = en;
 }
 
-void dbg_snapshot_cpuidle(char *modes, unsigned state, s64 diff, int en)
+void dbg_snapshot_cpuidle(char *modes, unsigned int state, s64 diff, int en)
 {
 	int cpu = raw_smp_processor_id();
 	unsigned long i;
@@ -133,38 +128,12 @@ void dbg_snapshot_irq(int irq, void *fn, void *val, unsigned long long start_tim
 	latency = time - start_time;
 	orig_dss_log->irq[cpu][i].time = time;
 	orig_dss_log->irq[cpu][i].irq = irq;
-	orig_dss_log->irq[cpu][i].fn = (void *)fn;
+	orig_dss_log->irq[cpu][i].fn = fn;
 	orig_dss_log->irq[cpu][i].desc = (struct irq_desc *)val;
 	orig_dss_log->irq[cpu][i].latency = latency;
 	orig_dss_log->irq[cpu][i].en = en;
 
 	arch_local_irq_restore(flags);
-}
-
-void dbg_snapshot_spinlock(void *v_lock, int en)
-{
-	int cpu = raw_smp_processor_id();
-	unsigned long i, j;
-	raw_spinlock_t *lock = (raw_spinlock_t *)v_lock;
-
-	if (unlikely(!dbg_snapshot_is_accessible()))
-		return;
-
-	if (unlikely(!dbg_snapshot_is_log_item_enabled(DSS_LOG_SPINLOCK_ID)))
-		return;
-
-	i = atomic_fetch_inc(&orig_dss_log_misc->spinlock_log_idx[cpu]) &
-		(ARRAY_SIZE(orig_dss_log->spinlock[0]) - 1);
-	orig_dss_log->spinlock[cpu][i].time = cpu_clock(cpu);
-	orig_dss_log->spinlock[cpu][i].jiffies = jiffies_64;
-	orig_dss_log->spinlock[cpu][i].lock = lock;
-	orig_dss_log->spinlock[cpu][i].locked = lock->raw_lock.locked;
-	orig_dss_log->spinlock[cpu][i].pending = lock->raw_lock.pending;
-	orig_dss_log->spinlock[cpu][i].tail = lock->raw_lock.tail;
-	orig_dss_log->spinlock[cpu][i].en = en;
-
-	for (j = 0; j < DSS_CALLSTACK_MAX_NUM; j++)
-		orig_dss_log->spinlock[cpu][i].caller[j] = return_address(j + 1);
 }
 
 void dbg_snapshot_hrtimer(void *timer, s64 *now, void *fn, int en)
@@ -200,7 +169,7 @@ static int dbg_snapshot_built_probe(struct platform_device *pdev)
 
 	rmem = of_reserved_mem_lookup(rmem_np);
 	if (!rmem) {
-		dev_err(&pdev->dev, "no such reseved mem of node name %s\n",
+		dev_err(&pdev->dev, "no such reserved mem of node name %s\n",
 				&pdev->dev.of_node->name);
 		return -ENODEV;
 	}
@@ -213,8 +182,8 @@ static int dbg_snapshot_built_probe(struct platform_device *pdev)
 	orig_dss_items = orig_dss_base->param->dss_items;
 	orig_dss_log_items = orig_dss_base->param->dss_log_items;
 	orig_dss_log = orig_dss_base->param->dss_log;
-	ref_hook_func = orig_dss_base->param->hook_func;
 
+	ref_hook_func = orig_dss_base->param->hook_func;
 	register_hook_logbuf(ref_hook_func);
 	register_hook_logger(ref_hook_func);
 
@@ -240,5 +209,5 @@ static struct platform_driver dss_built_driver = {
 };
 module_platform_driver(dss_built_driver);
 
-MODULE_DESCRIPTION("Debug-Snapshot-built");
+MODULE_DESCRIPTION("DebugSnapshot Builin Driver");
 MODULE_LICENSE("GPL v2");

@@ -27,6 +27,8 @@
 #include "pelt.h"
 #include "smp.h"
 
+#include <soc/samsung/debug-snapshot.h>
+
 #include <trace/hooks/sched.h>
 #include <trace/hooks/dtask.h>
 
@@ -4809,6 +4811,7 @@ static void __sched notrace __schedule(bool preempt)
 		rq_unlock_irq(rq, &rf);
 	}
 
+	dbg_snapshot_task(smp_processor_id(), rq->curr);
 	balance_callback(rq);
 }
 
