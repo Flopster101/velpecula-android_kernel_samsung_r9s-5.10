@@ -301,7 +301,6 @@ static int __init ion_system_heap_init(void)
 		return ret;
 
 	device_initialize(dev);
-	arch_setup_dma_ops(dev, 0x0ULL, 1ULL << 36, NULL, false);
 	dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(36));
 
 	system_heap.bltin_heap.dev = dev;
