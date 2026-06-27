@@ -470,7 +470,6 @@ static int __init exynos_hpa_init(void)
 		return ret;
 
 	device_initialize(&hpa_dev);
-	arch_setup_dma_ops(&hpa_dev, 0x0ULL, 1ULL << 36, NULL, false);
 	dma_coerce_mask_and_coherent(&hpa_dev, DMA_BIT_MASK(36));
 
 	for (i = 0; i < ARRAY_SIZE(hpa_heaps); i++) {
