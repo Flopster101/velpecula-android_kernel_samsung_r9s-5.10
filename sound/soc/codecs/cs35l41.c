@@ -131,33 +131,69 @@ static const char * const cs35l41_supplies[] = {
 	"VP",
 };
 
+static void cs35l41_log_regmap_fail(struct cs35l41_private *cs35l41,
+					unsigned int reg)
+{
+	struct cirrus_amp *amp = cirrus_get_amp_from_suffix(cs35l41->pdata.mfd_suffix);
+
+	dev_crit(cs35l41->dev, "Failed to access regmap, reg = 0x%x\n", reg);
+	if (amp && amp->i2c_callback)
+		amp->i2c_callback(cs35l41->pdata.mfd_suffix);
+}
+
 static void cs35l41_log_status(struct cs35l41_private *cs35l41, int mute)
 {
 	unsigned int status;
+	int ret;
 
 	if (!mute) {
-		regmap_read(cs35l41->regmap,
+		ret = regmap_read(cs35l41->regmap,
 			CS35L41_PWR_CTRL1, &status);
+		if (ret < 0) {
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_PWR_CTRL1);
+			return;
+		}
 		dev_info(cs35l41->dev, "PWR_CTRL1 = 0x%x\n", status);
 
-		regmap_read(cs35l41->regmap,
+		ret = regmap_read(cs35l41->regmap,
 			CS35L41_PWR_CTRL2, &status);
+		if (ret < 0) {
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_PWR_CTRL2);
+			return;
+		}
 		dev_info(cs35l41->dev, "PWR_CTRL2 = 0x%x\n", status);
 
-		regmap_read(cs35l41->regmap,
+		ret = regmap_read(cs35l41->regmap,
 			CS35L41_AMP_DIG_VOL_CTRL, &status);
+		if (ret < 0) {
+			cs35l41_log_regmap_fail(cs35l41,
+				CS35L41_AMP_DIG_VOL_CTRL);
+			return;
+		}
 		dev_info(cs35l41->dev, "DIG_VOL_CTRL = 0x%x\n", status);
 
-		regmap_read(cs35l41->regmap,
+		ret = regmap_read(cs35l41->regmap,
 			CS35L41_AMP_GAIN_CTRL, &status);
+		if (ret < 0) {
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_AMP_GAIN_CTRL);
+			return;
+		}
 		dev_info(cs35l41->dev, "GAIN_CTRL = 0x%x\n", status);
 	} else {
-		regmap_read(cs35l41->regmap,
+		ret = regmap_read(cs35l41->regmap,
 			CS35L41_IRQ1_STATUS1, &status);
+		if (ret < 0) {
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_IRQ1_STATUS1);
+			return;
+		}
 		dev_info(cs35l41->dev, "IRQ1_STATUS1 = 0x%x\n", status);
 
-		regmap_read(cs35l41->regmap,
+		ret = regmap_read(cs35l41->regmap,
 			CS35L41_CSPL_MBOX_STS, &status);
+		if (ret < 0) {
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_CSPL_MBOX_STS);
+			return;
+		}
 		dev_info(cs35l41->dev, "MBOX status = 0x%x\n", status);
 	}
 }
@@ -167,6 +203,8 @@ static int cs35l41_dsp_power_ev(struct snd_soc_dapm_widget *w,
 {
 	struct snd_soc_component *component = snd_soc_dapm_to_component(w->dapm);
 	struct cs35l41_private *cs35l41 = snd_soc_component_get_drvdata(component);
+	struct cirrus_amp *amp =
+			  cirrus_get_amp_from_suffix(cs35l41->pdata.mfd_suffix);
 
 	switch (event) {
 	case SND_SOC_DAPM_PRE_PMU:
@@ -184,6 +222,10 @@ static int cs35l41_dsp_power_ev(struct snd_soc_dapm_widget *w,
 			dev_info(cs35l41->dev, "%s: loaded\n", __func__);
 			cs35l41->halo_booted = true;
 			cs35l41->halo_played = false;
+			cirrus_amp_write_ctl(amp, "ALGO_FRAME_DELAY",
+					WMFW_ADSP2_XM,
+					CIRRUS_AMP_ALG_ID_CSPL,
+					cs35l41->pdata.algo_frame_delay);
 		}
 		cirrus_cal_apply(cs35l41->pdata.mfd_suffix);
 
@@ -193,6 +235,7 @@ static int cs35l41_dsp_power_ev(struct snd_soc_dapm_widget *w,
 			wm_adsp_early_event(w, kcontrol, event);
 			wm_adsp_event(w, kcontrol, event);
 		}
+		return 0;
 	default:
 		return 0;
 	}
@@ -675,6 +718,7 @@ static irqreturn_t cs35l41_irq(int irq, void *data)
 					CS35L41_AMP_SHORT_ERR_RLS);
 		regmap_update_bits(cs35l41->regmap, CS35L41_PROTECT_REL_ERR_IGN,
 					CS35L41_AMP_SHORT_ERR_RLS, 0);
+		cirrus_bd_amp_err(cs35l41->pdata.mfd_suffix);
 	}
 
 	if (status[0] & CS35L41_TEMP_WARN) {
@@ -759,6 +803,7 @@ static irqreturn_t cs35l41_irq(int irq, void *data)
 					CS35L41_BST_EN_SHIFT,
 					CS35L41_BST_EN_DEFAULT <<
 					CS35L41_BST_EN_SHIFT);
+		cirrus_bd_bst_short(cs35l41->pdata.mfd_suffix);
 	}
 
 	if (status[3] & CS35L41_OTP_BOOT_DONE) {
@@ -830,6 +875,7 @@ static int cs35l41_set_csplmboxcmd(struct cs35l41_private *cs35l41,
 		ret = regmap_read(cs35l41->regmap, CS35L41_IRQ1_STATUS2, &sts);
 		if (ret < 0) {
 			dev_err(cs35l41->dev, "regmap_read failed (%d)\n", ret);
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_IRQ1_STATUS2);
 			continue;
 		}
 		if (sts & (1 << CS35L41_CSPL_MBOX_CMD_FW_SHIFT)) {
@@ -858,6 +904,7 @@ static int cs35l41_set_csplmboxcmd(struct cs35l41_private *cs35l41,
 			CS35L41_CSPL_MBOX_STS, &sts) < 0) {
 		dev_err(cs35l41->dev, "Failed to read %u\n",
 			CS35L41_CSPL_MBOX_STS);
+		cs35l41_log_regmap_fail(cs35l41, CS35L41_CSPL_MBOX_STS);
 		ret = -EACCES;
 	}
 
@@ -966,9 +1013,11 @@ static int cs35l41_main_amp_event(struct snd_soc_dapm_widget *w,
 					cs35l41_pup_patch,
 					ARRAY_SIZE(cs35l41_pup_patch));
 
-		regmap_update_bits(cs35l41->regmap, CS35L41_PWR_CTRL1,
+		ret = regmap_update_bits(cs35l41->regmap, CS35L41_PWR_CTRL1,
 				CS35L41_GLOBAL_EN_MASK,
 				1 << CS35L41_GLOBAL_EN_SHIFT);
+		if (ret < 0)
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_PWR_CTRL1);
 
 		usleep_range(1000, 1100);
 
@@ -1001,8 +1050,10 @@ static int cs35l41_main_amp_event(struct snd_soc_dapm_widget *w,
 			cs35l41_set_csplmboxcmd(cs35l41,
 						CSPL_MBOX_CMD_PAUSE);
 
-		regmap_update_bits(cs35l41->regmap, CS35L41_PWR_CTRL1,
+		ret = regmap_update_bits(cs35l41->regmap, CS35L41_PWR_CTRL1,
 				CS35L41_GLOBAL_EN_MASK, 0);
+		if (ret < 0)
+			cs35l41_log_regmap_fail(cs35l41, CS35L41_PWR_CTRL1);
 
 		usleep_range(1000, 1100);
 
@@ -1737,34 +1788,6 @@ static struct reg_sequence cs35l41_cal_post_config[] = {
 
 #define CS35L41_CAL_N_CONFIGS	5
 
-int cs35l41_set_surface_temp(const char *suffix, int temperature)
-{
-
-	struct cirrus_amp *amp = cirrus_get_amp_from_suffix(suffix);
-	struct cs35l41_private *cs35l41;
-	unsigned int global_en;
-
-	if (!amp)
-		return -EINVAL;
-
-	cs35l41 = snd_soc_component_get_drvdata(amp->component);
-
-	if (!cs35l41)
-		return -EINVAL;
-
-	regmap_read(amp->regmap, amp->global_en, &global_en);
-
-	if (!global_en || !cs35l41->halo_routed)
-		return -EINVAL;
-
-	dev_info(cs35l41->dev, "Set Surface temp: %d degrees\n", temperature);
-	cirrus_amp_write_ctl(amp, "CSPL_SURFACE_TEMP", WMFW_ADSP2_XM,
-		     CIRRUS_AMP_ALG_ID_CSPL, temperature);
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(cs35l41_set_surface_temp);
-
 static int cs35l41_cirrus_amp_probe(struct cs35l41_private *cs35l41,
 				struct snd_soc_component *component)
 {
@@ -1774,7 +1797,7 @@ static int cs35l41_cirrus_amp_probe(struct cs35l41_private *cs35l41,
 	const char *dsp_part_name;
 	const char *mfd_suffix;
 	int ret, bd_max_temp;
-	struct cirrus_amp_config amp_cfg;
+	struct cirrus_amp_config amp_cfg = {0};
 	bool calibration_disable;
 	unsigned int default_redc;
 
@@ -1864,8 +1887,6 @@ static int cs35l41_component_probe(struct snd_soc_component *component)
 {
 	struct cs35l41_private *cs35l41 = snd_soc_component_get_drvdata(component);
 
-	component->regmap = cs35l41->regmap;
-
 	cs35l41_apply_pdata(component);
 
 	wm_adsp2_component_probe(&cs35l41->dsp, component);
@@ -1942,6 +1963,36 @@ static void cs35l41_component_remove(struct snd_soc_component *component)
 	wm_adsp2_component_remove(&cs35l41->dsp, component);
 }
 
+static int cs35l41_component_write(struct snd_soc_component *component,
+				unsigned int reg, unsigned int val)
+{
+	struct cs35l41_private *cs35l41 =
+				snd_soc_component_get_drvdata(component);
+	int ret;
+	cs35l41_dbg(cs35l41->dev, "%s: reg = 0x%x, value = 0x%x\n",
+			__func__, reg, val);
+	ret = regmap_write(cs35l41->regmap, reg, val);
+	if (ret < 0) {
+		cs35l41_log_regmap_fail(cs35l41, reg);
+		return -EIO;
+	}
+	return 0;
+}
+static unsigned int cs35l41_component_read(struct snd_soc_component *component,
+				unsigned int reg)
+{
+	struct cs35l41_private *cs35l41 =
+				snd_soc_component_get_drvdata(component);
+	unsigned int val;
+	int ret;
+	ret = regmap_read(cs35l41->regmap, reg, &val);
+	if (ret < 0)
+		cs35l41_log_regmap_fail(cs35l41, reg);
+	cs35l41_dbg(cs35l41->dev, "%s: reg = 0x%x, value = 0x%x\n",
+			__func__, reg, val);
+	return val;
+}
+
 static const struct snd_soc_dai_ops cs35l41_ops = {
 	.mute_stream = cs35l41_pcm_mute,
 	.startup = cs35l41_pcm_startup,
@@ -1985,6 +2036,9 @@ static struct snd_soc_component_driver soc_component_dev_cs35l41 = {
 	.controls = cs35l41_aud_controls,
 	.num_controls = ARRAY_SIZE(cs35l41_aud_controls),
 	.set_sysclk = cs35l41_component_set_sysclk,
+
+	.write = cs35l41_component_write,
+	.read = cs35l41_component_read,
 };
 
 static int cs35l41_handle_of_data(struct device *dev,
@@ -2012,6 +2066,11 @@ static int cs35l41_handle_of_data(struct device *dev,
 
 	if (of_property_read_u32(np, "cirrus,temp-warn_threshold", &val) >= 0)
 		pdata->temp_warn_thld = val | CS35L41_VALID_PDATA;
+
+	if (of_property_read_u32(np, "cirrus,algo-frame-delay", &val) >= 0)
+		pdata->algo_frame_delay = val;
+	else
+		pdata->algo_frame_delay = 0x4;
 
 	ret = of_property_read_u32(np, "cirrus,boost-ctl-millivolt", &val);
 	if (ret >= 0) {
@@ -2195,10 +2254,29 @@ static const struct reg_sequence cs35l41_reva0_errata_patch[] = {
 	{0x00000040,			0x00003333},
 };
 
+static const struct reg_sequence cs35l41_fs_errata_patch[] = {
+	{0x02B80080,			0x00000001},
+	{0x02B80088,			0x00000001},
+	{0x02B80090,			0x00000001},
+	{0x02B80098,			0x00000001},
+	{0x02B800A0,			0x00000001},
+	{0x02B800A8,			0x00000001},
+	{0x02B800B0,			0x00000001},
+	{0x02B800B8,			0x00000001},
+	{0x02B80280,			0x00000001},
+	{0x02B80288,			0x00000001},
+	{0x02B80290,			0x00000001},
+	{0x02B80298,			0x00000001},
+	{0x02B802A0,			0x00000001},
+	{0x02B802A8,			0x00000001},
+	{0x02B802B0,			0x00000001},
+	{0x02B802B8,			0x00000001},
+};
+
 static int cs35l41_dsp_init(struct cs35l41_private *cs35l41)
 {
 	struct wm_adsp *dsp;
-	int ret, i;
+	int ret;
 
 	dsp = &cs35l41->dsp;
 	dsp->part = cs35l41->pdata.dsp_part_name;
@@ -2215,17 +2293,12 @@ static int cs35l41_dsp_init(struct cs35l41_private *cs35l41)
 	dsp->lock_regions = 0xFFFFFFFF;
 	cs35l41->halo_booted = false;
 
-	dsp->n_rx_channels = CS35L41_DSP_N_RX_RATES;
-	dsp->n_tx_channels = CS35L41_DSP_N_TX_RATES;
-	mutex_init(&cs35l41->rate_lock);
-	ret = wm_halo_init(dsp, &cs35l41->rate_lock);
+	ret = wm_halo_init(dsp);
 
-	if (cs35l41->pdata.use_fsync_errata) {
-		for (i = 0; i < CS35L41_DSP_N_RX_RATES; i++)
-			dsp->rx_rate_cache[i] = 0x1;
-		for (i = 0; i < CS35L41_DSP_N_TX_RATES; i++)
-			dsp->tx_rate_cache[i] = 0x1;
-	}
+	if (cs35l41->pdata.use_fsync_errata)
+		regmap_multi_reg_write(cs35l41->regmap,
+			cs35l41_fs_errata_patch,
+			ARRAY_SIZE(cs35l41_fs_errata_patch));
 
 	return ret;
 }
@@ -2366,8 +2439,6 @@ int cs35l41_probe(struct cs35l41_private *cs35l41)
 
 	usleep_range(2000, 2100);
 
-	mutex_init(&cs35l41->rate_lock);
-
 	ret = cs35l41_init(cs35l41);
 	if (ret < 0) {
 		dev_err(cs35l41->dev, "%s: cs35l41_init failed\n", __func__);
@@ -2499,6 +2570,58 @@ int cs35l41_remove(struct cs35l41_private *cs35l41)
 	regulator_bulk_disable(cs35l41->num_supplies, cs35l41->supplies);
 	return 0;
 }
+
+
+int cs35l41_sys_suspend(struct device *dev)
+{
+	struct cs35l41_private *cs35l41 = dev_get_drvdata(dev);
+	struct i2c_client *i2c_client = to_i2c_client(dev);
+
+	dev_dbg(cs35l41->dev, "System suspend, disabling IRQ\n");
+
+	disable_irq(i2c_client->irq);
+
+	return 0;
+}
+EXPORT_SYMBOL(cs35l41_sys_suspend);
+
+int cs35l41_sys_suspend_noirq(struct device *dev)
+{
+	struct cs35l41_private *cs35l41 = dev_get_drvdata(dev);
+	struct i2c_client *i2c_client = to_i2c_client(dev);
+
+	dev_dbg(cs35l41->dev, "Late system suspend, re-enabling IRQ\n");
+	enable_irq(i2c_client->irq);
+
+	return 0;
+}
+EXPORT_SYMBOL(cs35l41_sys_suspend_noirq);
+
+int cs35l41_sys_resume(struct device *dev)
+{
+	struct cs35l41_private *cs35l41 = dev_get_drvdata(dev);
+	struct i2c_client *i2c_client = to_i2c_client(dev);
+
+	dev_dbg(cs35l41->dev, "System resume, re-enabling IRQ\n");
+
+	enable_irq(i2c_client->irq);
+
+	return 0;
+}
+EXPORT_SYMBOL(cs35l41_sys_resume);
+
+int cs35l41_sys_resume_noirq(struct device *dev)
+{
+	struct cs35l41_private *cs35l41 = dev_get_drvdata(dev);
+	struct i2c_client *i2c_client = to_i2c_client(dev);
+
+	dev_dbg(cs35l41->dev, "Early system resume, disabling IRQ\n");
+
+	disable_irq(i2c_client->irq);
+
+	return 0;
+}
+EXPORT_SYMBOL(cs35l41_sys_resume_noirq);
 
 MODULE_DESCRIPTION("ASoC CS35L41 driver");
 MODULE_AUTHOR("David Rhodes, Cirrus Logic Inc, <david.rhodes@cirrus.com>");

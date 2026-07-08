@@ -1,5 +1,5 @@
 /*
- * Extended support for CS35L41 Amp
+ * Extended support for Cirrus Logic Smart Amplifiers
  *
  * Copyright 2017 Cirrus Logic
  *
@@ -57,6 +57,24 @@ struct cirrus_amp *cirrus_get_amp_from_suffix(const char *suffix)
 }
 EXPORT_SYMBOL_GPL(cirrus_get_amp_from_suffix);
 
+void cirrus_amp_register_i2c_error_callback(const char *suffix, void *func)
+{
+	struct cirrus_amp *amp = cirrus_get_amp_from_suffix(suffix);
+
+	if (amp)
+		amp->i2c_callback = func;
+}
+EXPORT_SYMBOL_GPL(cirrus_amp_register_i2c_error_callback);
+
+void cirrus_amp_register_error_callback(const char *suffix, void *func)
+{
+	struct cirrus_amp *amp = cirrus_get_amp_from_suffix(suffix);
+
+	if (amp)
+		amp->error_callback = func;
+}
+EXPORT_SYMBOL_GPL(cirrus_amp_register_error_callback);
+
 int cirrus_amp_add(const char *mfd_suffix, struct cirrus_amp_config cfg)
 {
 	struct cirrus_amp *amp = cirrus_get_amp_from_suffix(mfd_suffix);
@@ -86,6 +104,14 @@ int cirrus_amp_add(const char *mfd_suffix, struct cirrus_amp_config cfg)
 					CIRRUS_CAL_RTLOG_ID_I_PEAK;
 		amp->halo_alg_id = cfg.halo_alg_id ? cfg.halo_alg_id :
 					CIRRUS_AMP_ALG_ID_HALO;
+		amp->cal_vsc_ub = cfg.cal_vsc_ub ? cfg.cal_vsc_ub :
+					CIRRUS_CAL_VIMON_CAL_VSC_UB;
+		amp->cal_vsc_lb = cfg.cal_vsc_lb ? cfg.cal_vsc_lb :
+					CIRRUS_CAL_VIMON_CAL_VSC_LB;
+		amp->cal_isc_ub = cfg.cal_isc_ub ? cfg.cal_isc_ub :
+					CIRRUS_CAL_VIMON_CAL_ISC_UB;
+		amp->cal_isc_lb = cfg.cal_isc_lb ? cfg.cal_isc_lb :
+					CIRRUS_CAL_VIMON_CAL_ISC_LB;
 		amp->bd.max_temp_limit = cfg.bd_max_temp ?
 						 cfg.bd_max_temp - 1 : 99;
 		amp->default_redc = cfg.default_redc ? cfg.default_redc :
@@ -342,7 +368,7 @@ static int cirrus_amp_remove(struct platform_device *pdev)
 	cirrus_bd_exit();
 	cirrus_pwr_exit();
 
-	for (i = 0; i < amp_group->num_amps; i++){
+	for (i = 0; i < amp_group->num_amps; i++) {
 		kfree(amp_group->amps[i].pre_config);
 		kfree(amp_group->amps[i].post_config);
 	}
@@ -367,4 +393,3 @@ module_platform_driver(cirrus_amp_driver);
 MODULE_AUTHOR("David Rhodes <David.Rhodes@cirrus.com>");
 MODULE_DESCRIPTION("Cirrus Amp driver");
 MODULE_LICENSE("GPL");
-

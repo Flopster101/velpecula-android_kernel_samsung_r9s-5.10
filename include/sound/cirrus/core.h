@@ -1,5 +1,5 @@
 /*
- * core.h  --  MFD includes for Cirrus Logic CS35L41 codecs
+ * core.h  --  MFD includes for Cirrus Logic Smart Amplifiers
  *
  * Copyright 2017 Cirrus Logic
  *
@@ -10,8 +10,8 @@
  * published by the Free Software Foundation.
  */
 
-#ifndef CS35L41_MFD_CORE_H
-#define CS35L41_MFD_CORE_H
+#ifndef CIRRUS_MFD_CORE_H
+#define CIRRUS_MFD_CORE_H
 
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -55,6 +55,10 @@ struct cirrus_amp_config {
 	unsigned int default_redc;
 	unsigned int cal_vpk_id;
 	unsigned int cal_ipk_id;
+	unsigned int cal_vsc_ub;
+	unsigned int cal_vsc_lb;
+	unsigned int cal_isc_ub;
+	unsigned int cal_isc_lb;
 	bool perform_vimon_cal;
 	bool calibration_disable;
 	bool pwr_enable;
@@ -112,11 +116,17 @@ struct cirrus_amp {
 	unsigned int default_redc;
 	unsigned int cal_vpk_id;
 	unsigned int cal_ipk_id;
+	unsigned int cal_vsc_ub;
+	unsigned int cal_vsc_lb;
+	unsigned int cal_isc_ub;
+	unsigned int cal_isc_lb;
 	int index;
 	bool perform_vimon_cal;
 	bool calibration_disable;
 	bool v_val_separate;
 	int (*amp_reinit)(struct snd_soc_component *component);
+	void (*i2c_callback)(const char *suffix);
+	void (*error_callback)(const char *suffix);
 };
 
 struct cirrus_amp_group {
@@ -128,7 +138,7 @@ struct cirrus_amp_group {
 	struct delayed_work cal_complete_work;
 	struct delayed_work pwr_work;
 	struct workqueue_struct *pwr_workqueue;
-	unsigned long long int last_bd_update;
+	unsigned long long last_bd_update;
 	unsigned int efs_cache_temp;
 	unsigned int uptime_ms;
 	unsigned int interval;
@@ -141,14 +151,15 @@ struct cirrus_amp_group {
 	struct cirrus_amp amps[];
 };
 
+void cirrus_amp_register_i2c_error_callback(const char *suffix, void *func);
+void cirrus_amp_register_error_callback(const char *suffix, void *func);
+
 struct cirrus_amp *cirrus_get_amp_from_suffix(const char *suffix);
 int cirrus_amp_add(const char *mfd_suffix, struct cirrus_amp_config cfg);
 int cirrus_amp_read_ctl(struct cirrus_amp *amp, const char *name,
 			int type, unsigned int id, unsigned int *value);
 int cirrus_amp_write_ctl(struct cirrus_amp *amp, const char *name,
 			 int type, unsigned int id, unsigned int value);
-
-int cs35l41_set_surface_temp(const char *suffix, int temperature);
 
 extern struct cirrus_amp_group *amp_group;
 

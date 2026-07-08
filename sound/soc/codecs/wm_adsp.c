@@ -234,8 +234,6 @@
 /*
  * HALO core
  */
-#define HALO_SAMPLE_RATE_RX1                 0x00080
-#define HALO_SAMPLE_RATE_TX1                 0x00280
 #define HALO_SCRATCH1                        0x005c0
 #define HALO_SCRATCH2                        0x005c8
 #define HALO_SCRATCH3                        0x005d0
@@ -283,12 +281,6 @@
 #define HALO_AHBM_FLAGS_ERR_MASK             0x000000ff
 
 /*
- * HALO_SAMPLE_RATE_[RX|TX]n
- */
-#define HALO_DSP_RATE_SHIFT                  0
-#define HALO_DSP_RATE_MASK                   0x1f
-
-/*
  * HALO_CCM_CORE_CONTROL
  */
 #define HALO_CORE_EN                        0x00000001
@@ -317,7 +309,6 @@
 static struct wm_adsp_ops wm_adsp1_ops;
 static struct wm_adsp_ops wm_adsp2_ops[];
 static struct wm_adsp_ops wm_halo_ops;
-static struct wm_adsp_ops wm_vpu_ops;
 
 struct wm_adsp_buf {
 	struct list_head list;
@@ -452,8 +443,6 @@ struct wm_adsp_compr_buf {
 	struct wm_adsp *dsp;
 	struct wm_adsp_compr *compr;
 
-	int num_regions;
-	const struct wm_adsp_buffer_region_def *region_defs;
 	struct wm_adsp_buffer_region *regions;
 	u32 host_buf_ptr;
 
@@ -484,16 +473,12 @@ struct wm_adsp_compr {
 	const char *name;
 };
 
-#define WM_ADSP_DATA_WORD_SIZE_DEFAULT	3
-#define WM_ADSP_DATA_WORD_SIZE_VPU	4
+#define WM_ADSP_DATA_WORD_SIZE         3
 
-#define WM_ADSP_DATA_WORD_MASK_DEFAULT	0x00ffffffu
-#define WM_ADSP_DATA_WORD_MASK_VPU	0xffffffffu
-
-#define WM_ADSP_MIN_FRAGMENTS		1
-#define WM_ADSP_MAX_FRAGMENTS		256
-#define WM_ADSP_MIN_FRAGMENT_SIZE_WORDS	64
-#define WM_ADSP_MAX_FRAGMENT_SIZE_WORDS	4096
+#define WM_ADSP_MIN_FRAGMENTS          1
+#define WM_ADSP_MAX_FRAGMENTS          256
+#define WM_ADSP_MIN_FRAGMENT_SIZE      (64 * WM_ADSP_DATA_WORD_SIZE)
+#define WM_ADSP_MAX_FRAGMENT_SIZE      (4096 * WM_ADSP_DATA_WORD_SIZE)
 
 #define WM_ADSP_ALG_XM_STRUCT_MAGIC    0x49aec7
 
@@ -518,12 +503,6 @@ struct wm_adsp_buffer_region {
 	unsigned int base_addr;
 };
 
-struct wm_adsp_buffer_region_def {
-	unsigned int mem_type;
-	unsigned int base_offset;
-	unsigned int size_offset;
-};
-
 static const struct wm_adsp_buffer_region_def default_regions[] = {
 	{
 		.mem_type = WMFW_ADSP2_XM,
@@ -542,24 +521,6 @@ static const struct wm_adsp_buffer_region_def default_regions[] = {
 	},
 };
 
-static const struct wm_adsp_buffer_region_def vpu_regions[] = {
-	{
-		.mem_type = WMFW_VPU_DM,
-		.base_offset = HOST_BUFFER_FIELD(buf1_base),
-		.size_offset = HOST_BUFFER_FIELD(buf1_size),
-	},
-	{
-		.mem_type = WMFW_VPU_DM,
-		.base_offset = HOST_BUFFER_FIELD(buf2_base),
-		.size_offset = HOST_BUFFER_FIELD(buf1_buf2_size),
-	},
-	{
-		.mem_type = WMFW_VPU_DM,
-		.base_offset = HOST_BUFFER_FIELD(buf3_base),
-		.size_offset = HOST_BUFFER_FIELD(buf_total_size),
-	},
-};
-
 static const struct wm_adsp_fw_caps ctrl_caps[] = {
 	{
 		.id = SND_AUDIOCODEC_BESPOKE,
@@ -569,6 +530,8 @@ static const struct wm_adsp_fw_caps ctrl_caps[] = {
 			.num_sample_rates = 1,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
 		},
+		.num_regions = ARRAY_SIZE(default_regions),
+		.region_defs = default_regions,
 	},
 };
 
@@ -585,6 +548,8 @@ static const struct wm_adsp_fw_caps trace_caps[] = {
 			.num_sample_rates = 15,
 			.formats = SNDRV_PCM_FMTBIT_S16_LE,
 		},
+		.num_regions = ARRAY_SIZE(default_regions),
+		.region_defs = default_regions,
 	},
 };
 
@@ -615,13 +580,6 @@ static struct wm_adsp_fw_defs wm_adsp_fw[WM_ADSP_NUM_FW] = {
 	[WM_ADSP_FW_MISC] =     { .file = "misc" },
 };
 
-struct wm_coeff_ctl_ops {
-	int (*xget)(struct snd_kcontrol *kcontrol,
-		    struct snd_ctl_elem_value *ucontrol);
-	int (*xput)(struct snd_kcontrol *kcontrol,
-		    struct snd_ctl_elem_value *ucontrol);
-};
-
 struct wm_coeff_ctl {
 	const char *name;
 	const char *fw_name;
@@ -629,7 +587,6 @@ struct wm_coeff_ctl {
 	const char *subname;
 	unsigned int subname_len;
 	struct wm_adsp_alg_region alg_region;
-	struct wm_coeff_ctl_ops ops;
 	struct wm_adsp *dsp;
 	unsigned int enabled:1;
 	struct list_head list;
@@ -639,7 +596,7 @@ struct wm_coeff_ctl {
 	unsigned int set:1;
 	struct soc_bytes_ext bytes_ext;
 	unsigned int flags;
-	unsigned int type;
+	snd_ctl_elem_type_t type;
 };
 
 static const char *wm_adsp_mem_region_name(unsigned int type)
@@ -661,8 +618,6 @@ static const char *wm_adsp_mem_region_name(unsigned int type)
 		return "YM_PACKED";
 	case WMFW_ADSP1_ZM:
 		return "ZM";
-	case WMFW_VPU_DM:
-		return "DM";
 	default:
 		return NULL;
 	}
@@ -901,18 +856,6 @@ static unsigned int wm_halo_region_to_reg(struct wm_adsp_region const *mem,
 	}
 }
 
-static unsigned int wm_vpu_region_to_reg(struct wm_adsp_region const *mem,
-					 unsigned int offset)
-{
-	switch (mem->type) {
-	case WMFW_VPU_DM:
-		return mem->base + (offset * 4);
-	default:
-		WARN(1, "Unknown memory region type");
-		return offset;
-	}
-}
-
 static void wm_adsp_read_fw_status(struct wm_adsp *dsp,
 				   int noffs, unsigned int *offs)
 {
@@ -1024,7 +967,7 @@ static int wm_coeff_write_acked_control(struct wm_coeff_ctl *ctl,
 					unsigned int event_id)
 {
 	struct wm_adsp *dsp = ctl->dsp;
-	u32 val = cpu_to_be32(event_id);
+	__be32 val = cpu_to_be32(event_id);
 	unsigned int reg;
 	int i, ret;
 
@@ -1313,7 +1256,7 @@ static int wm_coeff_tlv_get(struct snd_kcontrol *kctl,
 
 	mutex_lock(&ctl->dsp->pwr_lock);
 
-	ret = wm_coeff_read_ctrl_raw(ctl, ctl->cache, size);
+	ret = wm_coeff_read_ctrl(ctl, ctl->cache, size);
 
 	if (!ret && copy_to_user(bytes, ctl->cache, size))
 		ret = -EFAULT;
@@ -1512,13 +1455,12 @@ static int wm_adsp_create_control(struct wm_adsp *dsp,
 				  const struct wm_adsp_alg_region *alg_region,
 				  unsigned int offset, unsigned int len,
 				  const char *subname, unsigned int subname_len,
-				  unsigned int flags, unsigned int type)
+				  unsigned int flags, snd_ctl_elem_type_t type)
 {
 	struct wm_coeff_ctl *ctl;
 	struct wmfw_ctl_work *ctl_work;
 	char name[SNDRV_CTL_ELEM_ID_NAME_MAXLEN];
 	const char *region_name;
-	const char *fw_txt;
 	int ret;
 
 	region_name = wm_adsp_mem_region_name(alg_region->type);
@@ -1526,8 +1468,6 @@ static int wm_adsp_create_control(struct wm_adsp *dsp,
 		adsp_err(dsp, "Unknown region type: %d\n", alg_region->type);
 		return -EINVAL;
 	}
-
-	fw_txt = dsp->fw_enum.texts[dsp->fw];
 
 	switch (dsp->fw_ver) {
 	case 0:
@@ -1539,12 +1479,12 @@ static int wm_adsp_create_control(struct wm_adsp *dsp,
 	case 2:
 		ret = scnprintf(name, SNDRV_CTL_ELEM_ID_NAME_MAXLEN,
 				"%s%c %.12s %x", dsp->name, *region_name,
-				fw_txt, alg_region->alg);
+				dsp->fw_enum.texts[dsp->fw], alg_region->alg);
 		break;
 	default:
 		ret = scnprintf(name, SNDRV_CTL_ELEM_ID_NAME_MAXLEN,
 				"%s %.12s %x", dsp->name,
-				fw_txt, alg_region->alg);
+				dsp->fw_enum.texts[dsp->fw], alg_region->alg);
 		break;
 	}
 
@@ -1559,9 +1499,8 @@ static int wm_adsp_create_control(struct wm_adsp *dsp,
 		if (subname_len > avail)
 			skip = subname_len - avail;
 
-		snprintf(name + ret,
-			 SNDRV_CTL_ELEM_ID_NAME_MAXLEN - ret, " %.*s",
-			 subname_len - skip, subname + skip);
+		snprintf(name + ret, SNDRV_CTL_ELEM_ID_NAME_MAXLEN - ret,
+			 " %.*s", subname_len - skip, subname + skip);
 	}
 
 	list_for_each_entry(ctl, &dsp->ctl_list, list) {
@@ -1575,7 +1514,7 @@ static int wm_adsp_create_control(struct wm_adsp *dsp,
 	ctl = kzalloc(sizeof(*ctl), GFP_KERNEL);
 	if (!ctl)
 		return -ENOMEM;
-	ctl->fw_name = fw_txt;
+	ctl->fw_name = dsp->fw_enum.texts[dsp->fw];
 	ctl->alg_region = *alg_region;
 	ctl->name = kmemdup(name, strlen(name) + 1, GFP_KERNEL);
 	if (!ctl->name) {
@@ -1593,8 +1532,6 @@ static int wm_adsp_create_control(struct wm_adsp *dsp,
 	}
 	ctl->enabled = 1;
 	ctl->set = 0;
-	ctl->ops.xget = wm_coeff_get;
-	ctl->ops.xput = wm_coeff_put;
 	ctl->dsp = dsp;
 
 	ctl->flags = flags;
@@ -1645,50 +1582,12 @@ struct wm_coeff_parsed_alg {
 	int ncoeff;
 };
 
-int wm_adsp_handle_fw_event(struct wm_adsp *dsp)
-{
-	struct wm_coeff_ctl *ctl;
-	int ret = 0, serviced = 0;
-	u32 val = 0;
-
-	list_for_each_entry(ctl, &dsp->ctl_list, list) {
-		if (ctl->type != WMFW_CTL_TYPE_FWEVENT)
-			continue;
-		if (!dsp->fwevent_cb) {
-			adsp_err(dsp,
-				 "FW event callback not registered: %s\n",
-				 ctl->name);
-			return -EINVAL;
-		}
-
-		ret = wm_coeff_read_ctrl_raw(ctl, &val, ctl->len);
-		if (ret < 0)
-			return ret;
-
-		val = be32_to_cpu(val);
-		if (val == 0xFFFFFFu)
-			continue;
-
-		dsp->fwevent_cb(dsp, val);
-
-		val = cpu_to_be32(0xFFFFFFu);
-		ret = wm_coeff_write_ctrl_raw(ctl, &val, ctl->len);
-		if (ret < 0)
-			return ret;
-		serviced++;
-
-	}
-
-	return serviced;
-}
-EXPORT_SYMBOL_GPL(wm_adsp_handle_fw_event);
-
 struct wm_coeff_parsed_coeff {
 	int offset;
 	int mem_type;
 	const u8 *name;
 	int name_len;
-	int ctl_type;
+	snd_ctl_elem_type_t ctl_type;
 	int flags;
 	int len;
 };
@@ -1783,7 +1682,7 @@ static inline void wm_coeff_parse_coeff(struct wm_adsp *dsp, const u8 **data,
 		blk->mem_type = le16_to_cpu(raw->hdr.type);
 		blk->name = raw->name;
 		blk->name_len = strlen(raw->name);
-		blk->ctl_type = le16_to_cpu(raw->ctl_type);
+		blk->ctl_type = (__force snd_ctl_elem_type_t)le16_to_cpu(raw->ctl_type);
 		blk->flags = le16_to_cpu(raw->flags);
 		blk->len = le32_to_cpu(raw->len);
 		break;
@@ -1796,7 +1695,9 @@ static inline void wm_coeff_parse_coeff(struct wm_adsp *dsp, const u8 **data,
 						      &blk->name);
 		wm_coeff_parse_string(sizeof(u8), &tmp, NULL);
 		wm_coeff_parse_string(sizeof(u16), &tmp, NULL);
-		blk->ctl_type = wm_coeff_parse_int(sizeof(raw->ctl_type), &tmp);
+		blk->ctl_type =
+			(__force snd_ctl_elem_type_t)wm_coeff_parse_int(sizeof(raw->ctl_type),
+									&tmp);
 		blk->flags = wm_coeff_parse_int(sizeof(raw->flags), &tmp);
 		blk->len = wm_coeff_parse_int(sizeof(raw->len), &tmp);
 
@@ -1856,7 +1757,6 @@ static int wm_adsp_parse_coeff(struct wm_adsp *dsp,
 				return -EINVAL;
 			break;
 		case WMFW_CTL_TYPE_HOSTEVENT:
-		case WMFW_CTL_TYPE_FWEVENT:
 			ret = wm_adsp_check_coeff_flags(dsp, &coeff_blk,
 						WMFW_CTL_FLAG_SYS |
 						WMFW_CTL_FLAG_VOLATILE |
@@ -1978,18 +1878,6 @@ static unsigned int wm_adsp2_parse_sizes(struct wm_adsp *dsp,
 		 le32_to_cpu(adsp2_sizes->pm), le32_to_cpu(adsp2_sizes->zm));
 
 	return pos + sizeof(*adsp2_sizes);
-}
-
-static unsigned int wm_vpu_parse_sizes(struct wm_adsp *dsp,
-				       const char * const file,
-				       unsigned int pos,
-				       const struct firmware *firmware)
-{
-	const struct wmfw_vpu_sizes *vpu_sizes;
-
-	vpu_sizes = (void *)&firmware->data[pos];
-
-	return pos + sizeof(*vpu_sizes);
 }
 
 static bool wm_adsp_validate_version(struct wm_adsp *dsp, unsigned int version)
@@ -2203,6 +2091,10 @@ static int wm_adsp_load(struct wm_adsp *dsp)
 					"%s.%d: Failed writing data at %d in %s: %d\n",
 					file, regions,
 					offset, region_name, ret);
+#if !IS_ENABLED(CONFIG_SAMSUNG_PRODUCT_SHIP)
+				adsp_err(dsp, "%s: Call BUG_ON to get RAMDUMP\n", __func__);
+				BUG_ON(1);
+#endif
 				goto out_fw;
 			}
 		}
@@ -2243,7 +2135,7 @@ static struct wm_coeff_ctl *wm_adsp_get_ctl(struct wm_adsp *dsp,
 					     unsigned int alg)
 {
 	struct wm_coeff_ctl *pos, *rslt = NULL;
-	const char *fw_txt = wm_adsp_fw_text[dsp->fw];
+	const char *fw_txt = dsp->fw_enum.texts[dsp->fw];
 
 	list_for_each_entry(pos, &dsp->ctl_list, list) {
 		if (!pos->subname)
@@ -2292,14 +2184,14 @@ int wm_adsp_write_ctl(struct wm_adsp *dsp, const char *name, int type,
 
 	kcontrol = snd_soc_card_get_kcontrol(dsp->component->card, ctl_name);
 	if (!kcontrol) {
-		adsp_err(dsp, "Can't find kcontrol %s\n", ctl_name);
+		adsp_dbg(dsp, "Can't find kcontrol %s\n", ctl_name);
 		return -EINVAL;
 	}
 
 	snd_ctl_notify(dsp->component->card->snd_card,
 		       SNDRV_CTL_EVENT_MASK_VALUE, &kcontrol->id);
 
-	return ret;
+	return 0;
 }
 EXPORT_SYMBOL_GPL(wm_adsp_write_ctl);
 
@@ -2808,85 +2700,6 @@ out_halo_id:
 	return ret;
 }
 
-static int wm_vpu_setup_algs(struct wm_adsp *vpu)
-{
-	const struct wm_adsp_region *mem;
-	struct wmfw_vpu_id_hdr *vpu_id;
-	struct wmfw_vpu_alg_hdr *vpu_alg;
-	unsigned int pos, len, block_rev;
-	struct wm_adsp_alg_region *alg_region;
-	size_t n_algs;
-	int i, ret;
-
-	mem = wm_adsp_find_region(vpu, WMFW_VPU_DM);
-	if (WARN_ON(!mem))
-		return -EINVAL;
-
-	vpu_id = kmalloc(sizeof(*vpu_id), GFP_KERNEL | GFP_DMA);
-	if (!vpu_id)
-		return -ENOMEM;
-
-	ret = regmap_raw_read(vpu->regmap, mem->base, vpu_id, sizeof(*vpu_id));
-	if (ret != 0) {
-		adsp_err(vpu, "Failed to read algorithm info: %d\n", ret);
-		goto out_vpu_id;
-	}
-
-	block_rev = be32_to_cpu(vpu_id->fw.block_rev) >> 16;
-	switch (block_rev) {
-	case 3:
-		break;
-	default:
-		adsp_err(vpu, "Unknown firmware ID block version 0x%x\n",
-			 block_rev);
-		ret = -EINVAL;
-		goto out_vpu_id;
-	}
-
-	n_algs = be32_to_cpu(vpu_id->n_algs);
-
-	wmfw_v3_parse_id_header(vpu, &vpu_id->fw, n_algs);
-
-	alg_region = wm_adsp_create_region(vpu, WMFW_VPU_DM,
-					   vpu_id->fw.id,
-					   vpu_id->dm_base);
-	if (IS_ERR(alg_region))
-		return PTR_ERR(alg_region);
-
-	pos = sizeof(*vpu_id) / sizeof(u32);
-	len = (sizeof(*vpu_alg) * n_algs) / sizeof(u32);
-
-	vpu_alg = wm_adsp_read_algs(vpu, n_algs, mem, pos, len);
-	if (IS_ERR(vpu_alg)) {
-		ret = PTR_ERR(vpu_alg);
-		goto out_vpu_id;
-	}
-
-	for (i = 0; i < n_algs; i++) {
-		adsp_info(vpu, "%d: ID %x v%d.%d.%d DM@%x\n",
-			  i,
-			  be32_to_cpu(vpu_alg[i].alg.id),
-			  (be32_to_cpu(vpu_alg[i].alg.ver) & 0xff0000) >> 16,
-			  (be32_to_cpu(vpu_alg[i].alg.ver) & 0xff00) >> 8,
-			  be32_to_cpu(vpu_alg[i].alg.ver) & 0xff,
-			  be32_to_cpu(vpu_alg[i].dm_base));
-
-		alg_region = wm_adsp_create_region(vpu, WMFW_VPU_DM,
-						   vpu_alg[i].alg.id,
-						   vpu_alg[i].dm_base);
-		if (IS_ERR(alg_region)) {
-			ret = PTR_ERR(alg_region);
-			goto out;
-		}
-	}
-
-out:
-	kfree(vpu_alg);
-out_vpu_id:
-	kfree(vpu_id);
-	return ret;
-}
-
 int wm_adsp_load_coeff(struct wm_adsp *dsp)
 {
 	LIST_HEAD(buf_list);
@@ -3013,7 +2826,6 @@ int wm_adsp_load_coeff(struct wm_adsp *dsp)
 		case WMFW_ADSP1_ZM:
 		case WMFW_ADSP2_XM:
 		case WMFW_ADSP2_YM:
-		case WMFW_VPU_DM:
 			adsp_dbg(dsp, "%s.%d: %d bytes in %x for %x\n",
 				 file, blocks, le32_to_cpu(blk->len),
 				 type, le32_to_cpu(blk->id));
@@ -3579,39 +3391,6 @@ err_mutex:
 	mutex_unlock(&dsp->pwr_lock);
 }
 
-static int wm_halo_set_rate_block(struct wm_adsp *dsp,
-				  unsigned int rate_base,
-				  unsigned int n_rates,
-				  const u8 *rate_cache)
-{
-	unsigned int addr = dsp->base + rate_base, val;
-	int ret, i;
-
-	mutex_lock(dsp->rate_lock);
-
-	for (i = 0; i < n_rates; ++i) {
-		val = rate_cache[i] << HALO_DSP_RATE_SHIFT;
-
-		ret = regmap_update_bits(dsp->regmap,
-					 addr + (i * 8),
-					 HALO_DSP_RATE_MASK,
-					 val);
-		if (ret) {
-			adsp_err(dsp, "Failed to set rate: %d\n", ret);
-			mutex_unlock(dsp->rate_lock);
-			return ret;
-		}
-
-		adsp_dbg(dsp, "Set rate %d to 0x%x\n", i, val);
-	}
-
-	udelay(300);
-
-	mutex_unlock(dsp->rate_lock);
-
-	return 0;
-}
-
 static int wm_halo_configure_mpu(struct wm_adsp *dsp, unsigned int lock_regions)
 {
 	struct reg_sequence config[] = {
@@ -3875,26 +3654,6 @@ EXPORT_SYMBOL_GPL(wm_adsp_event);
 
 static int wm_halo_start_core(struct wm_adsp *dsp)
 {
-	int ret;
-
-	adsp_dbg(dsp, "Setting RX rates.\n");
-	ret = wm_halo_set_rate_block(dsp, HALO_SAMPLE_RATE_RX1,
-				     dsp->n_rx_channels,
-				     dsp->rx_rate_cache);
-	if (ret) {
-		adsp_err(dsp, "Failed to set RX rates.\n");
-		return ret;
-	}
-
-	adsp_dbg(dsp, "Setting TX rates.\n");
-	ret = wm_halo_set_rate_block(dsp, HALO_SAMPLE_RATE_TX1,
-				     dsp->n_tx_channels,
-				     dsp->tx_rate_cache);
-	if (ret) {
-		adsp_err(dsp, "Failed to set TX rates.\n");
-		return ret;
-	}
-
 	return regmap_update_bits(dsp->regmap,
 				  dsp->base + HALO_CCM_CORE_CONTROL,
 				  HALO_CORE_EN, HALO_CORE_EN);
@@ -3914,10 +3673,8 @@ int wm_adsp2_component_probe(struct wm_adsp *dsp, struct snd_soc_component *comp
 {
 	char preload[32];
 
-	if (!dsp->no_preloader) {
-		snprintf(preload, ARRAY_SIZE(preload), "%s Preload", dsp->name);
-		snd_soc_component_disable_pin(component, preload);
-	}
+	snprintf(preload, ARRAY_SIZE(preload), "%s Preload", dsp->name);
+	snd_soc_component_disable_pin(component, preload);
 
 	wm_adsp2_init_debugfs(dsp, component);
 
@@ -3969,14 +3726,11 @@ int wm_adsp2_init(struct wm_adsp *dsp)
 
 	INIT_WORK(&dsp->boot_work, wm_adsp_boot_work);
 
-	dsp->data_word_size = WM_ADSP_DATA_WORD_SIZE_DEFAULT;
-	dsp->data_word_mask = WM_ADSP_DATA_WORD_MASK_DEFAULT;
-
 	return 0;
 }
 EXPORT_SYMBOL_GPL(wm_adsp2_init);
 
-int wm_halo_init(struct wm_adsp *dsp, struct mutex *rate_lock)
+int wm_halo_init(struct wm_adsp *dsp)
 {
 	int ret;
 
@@ -3988,37 +3742,9 @@ int wm_halo_init(struct wm_adsp *dsp, struct mutex *rate_lock)
 
 	INIT_WORK(&dsp->boot_work, wm_adsp_boot_work);
 
-	dsp->rate_lock = rate_lock;
-	dsp->rx_rate_cache = kcalloc(dsp->n_rx_channels, sizeof(u8),
-				     GFP_KERNEL);
-	dsp->tx_rate_cache = kcalloc(dsp->n_tx_channels, sizeof(u8),
-				     GFP_KERNEL);
-
-	dsp->data_word_size = WM_ADSP_DATA_WORD_SIZE_DEFAULT;
-	dsp->data_word_mask = WM_ADSP_DATA_WORD_MASK_DEFAULT;
-
 	return 0;
 }
 EXPORT_SYMBOL_GPL(wm_halo_init);
-
-int wm_vpu_init(struct wm_adsp *vpu)
-{
-	int ret;
-
-	ret = wm_adsp_common_init(vpu);
-	if (ret)
-		return ret;
-
-	vpu->ops = &wm_vpu_ops;
-
-	INIT_WORK(&vpu->boot_work, wm_adsp_boot_work);
-
-	vpu->data_word_size = WM_ADSP_DATA_WORD_SIZE_VPU;
-	vpu->data_word_mask = WM_ADSP_DATA_WORD_MASK_VPU;
-
-	return 0;
-}
-EXPORT_SYMBOL_GPL(wm_vpu_init);
 
 void wm_adsp2_remove(struct wm_adsp *dsp)
 {
@@ -4030,9 +3756,6 @@ void wm_adsp2_remove(struct wm_adsp *dsp)
 		list_del(&ctl->list);
 		wm_adsp_free_ctl_blk(ctl);
 	}
-
-	kfree(dsp->rx_rate_cache);
-	kfree(dsp->tx_rate_cache);
 }
 EXPORT_SYMBOL_GPL(wm_adsp2_remove);
 
@@ -4160,13 +3883,11 @@ static int wm_adsp_compr_check_params(struct snd_compr_stream *stream,
 	const struct snd_codec_desc *desc;
 	int i, j;
 
-	if (params->buffer.fragment_size < (WM_ADSP_MIN_FRAGMENT_SIZE_WORDS
-					    * dsp->data_word_size) ||
-	    params->buffer.fragment_size > (WM_ADSP_MAX_FRAGMENT_SIZE_WORDS
-					    * dsp->data_word_size) ||
+	if (params->buffer.fragment_size < WM_ADSP_MIN_FRAGMENT_SIZE ||
+	    params->buffer.fragment_size > WM_ADSP_MAX_FRAGMENT_SIZE ||
 	    params->buffer.fragments < WM_ADSP_MIN_FRAGMENTS ||
 	    params->buffer.fragments > WM_ADSP_MAX_FRAGMENTS ||
-	    params->buffer.fragment_size % dsp->data_word_size) {
+	    params->buffer.fragment_size % WM_ADSP_DATA_WORD_SIZE) {
 		compr_err(compr, "Invalid buffer fragsize=%d fragments=%d\n",
 			  params->buffer.fragment_size,
 			  params->buffer.fragments);
@@ -4205,7 +3926,7 @@ static int wm_adsp_compr_check_params(struct snd_compr_stream *stream,
 
 static inline unsigned int wm_adsp_compr_frag_words(struct wm_adsp_compr *compr)
 {
-	return compr->size.fragment_size / compr->dsp->data_word_size;
+	return compr->size.fragment_size / WM_ADSP_DATA_WORD_SIZE;
 }
 
 int wm_adsp_compr_set_params(struct snd_soc_component *component,
@@ -4252,10 +3973,8 @@ int wm_adsp_compr_get_caps(struct snd_soc_component *component,
 		caps->num_codecs = i;
 		caps->direction = dsp->firmwares[fw].compr_direction;
 
-		caps->min_fragment_size = WM_ADSP_MIN_FRAGMENT_SIZE_WORDS
-						* dsp->data_word_size;
-		caps->max_fragment_size = WM_ADSP_MAX_FRAGMENT_SIZE_WORDS
-						* dsp->data_word_size;
+		caps->min_fragment_size = WM_ADSP_MIN_FRAGMENT_SIZE;
+		caps->max_fragment_size = WM_ADSP_MAX_FRAGMENT_SIZE;
 		caps->min_fragments = WM_ADSP_MIN_FRAGMENTS;
 		caps->max_fragments = WM_ADSP_MAX_FRAGMENTS;
 	}
@@ -4264,13 +3983,12 @@ int wm_adsp_compr_get_caps(struct snd_soc_component *component,
 }
 EXPORT_SYMBOL_GPL(wm_adsp_compr_get_caps);
 
-static int wm_adsp_read_data_block(struct wm_adsp *dsp, int mem_type,
-				   unsigned int mem_addr,
-				   unsigned int num_words, u32 *data)
+static int wm_adsp_read_raw_data_block(struct wm_adsp *dsp, int mem_type,
+				       unsigned int mem_addr,
+				       unsigned int num_words, __be32 *data)
 {
 	struct wm_adsp_region const *mem = wm_adsp_find_region(dsp, mem_type);
-	unsigned int i, reg;
-	unsigned int data_word_mask = dsp->data_word_mask;
+	unsigned int reg;
 	int ret;
 
 	if (!mem)
@@ -4283,22 +4001,29 @@ static int wm_adsp_read_data_block(struct wm_adsp *dsp, int mem_type,
 	if (ret < 0)
 		return ret;
 
-	for (i = 0; i < num_words; ++i)
-		data[i] = be32_to_cpu(data[i]) & data_word_mask;
-
 	return 0;
 }
 
 static inline int wm_adsp_read_data_word(struct wm_adsp *dsp, int mem_type,
 					 unsigned int mem_addr, u32 *data)
 {
-	return wm_adsp_read_data_block(dsp, mem_type, mem_addr, 1, data);
+	__be32 raw;
+	int ret;
+
+	ret = wm_adsp_read_raw_data_block(dsp, mem_type, mem_addr, 1, &raw);
+	if (ret < 0)
+		return ret;
+
+	*data = be32_to_cpu(raw) & 0x00ffffffu;
+
+	return 0;
 }
 
 static int wm_adsp_write_data_word(struct wm_adsp *dsp, int mem_type,
 				   unsigned int mem_addr, u32 data)
 {
 	struct wm_adsp_region const *mem = wm_adsp_find_region(dsp, mem_type);
+	__be32 val = cpu_to_be32(data & 0x00ffffffu);
 	unsigned int reg;
 
 	if (!mem)
@@ -4306,9 +4031,7 @@ static int wm_adsp_write_data_word(struct wm_adsp *dsp, int mem_type,
 
 	reg = dsp->ops->region_to_reg(mem, mem_addr);
 
-	data = cpu_to_be32(data & dsp->data_word_mask);
-
-	return regmap_raw_write(dsp->regmap, reg, &data, sizeof(data));
+	return regmap_raw_write(dsp->regmap, reg, &val, sizeof(val));
 }
 
 static inline int wm_adsp_buffer_read(struct wm_adsp_compr_buf *buf,
@@ -4325,59 +4048,50 @@ static inline int wm_adsp_buffer_write(struct wm_adsp_compr_buf *buf,
 				       buf->host_buf_ptr + field_offset, data);
 }
 
-static void wm_adsp_remove_padding(u32 *buf, int nwords, int data_word_size)
+static void wm_adsp_remove_padding(u32 *buf, int nwords)
 {
-	u8 *pack_in = (u8 *)buf;
+	const __be32 *pack_in = (__be32 *)buf;
 	u8 *pack_out = (u8 *)buf;
-	int i, j;
+	int i;
 
-	/* Remove the padding bytes from the data read from the DSP */
+	/*
+	 * DSP words from the register map have pad bytes and the data bytes
+	 * are in swapped order. This swaps back to the original little-endian
+	 * order and strips the pad bytes.
+	 */
 	for (i = 0; i < nwords; i++) {
-		for (j = 0; j < data_word_size; j++)
-			*pack_out++ = *pack_in++;
-
-		pack_in += sizeof(*buf) - data_word_size;
+		u32 word = be32_to_cpu(*pack_in++);
+		*pack_out++ = (u8)word;
+		*pack_out++ = (u8)(word >> 8);
+		*pack_out++ = (u8)(word >> 16);
 	}
 }
 
 static int wm_adsp_buffer_populate(struct wm_adsp_compr_buf *buf)
 {
+	struct wm_adsp *dsp = buf->dsp;
+	const struct wm_adsp_fw_caps *caps = dsp->firmwares[dsp->fw].caps;
 	struct wm_adsp_buffer_region *region;
 	u32 offset = 0;
 	int i, ret;
 
-	switch (buf->dsp->type) {
-	case WMFW_ADSP1:
-	case WMFW_ADSP2:
-	case WMFW_HALO:
-		buf->num_regions = ARRAY_SIZE(default_regions);
-		buf->region_defs = default_regions;
-		break;
-	case WMFW_VPU:
-		buf->num_regions = ARRAY_SIZE(vpu_regions);
-		buf->region_defs = vpu_regions;
-		break;
-	default:
-		return -EINVAL;
-	}
-
-	buf->regions = kcalloc(buf->num_regions, sizeof(*buf->regions),
+	buf->regions = kcalloc(caps->num_regions, sizeof(*buf->regions),
 			       GFP_KERNEL);
 	if (!buf->regions)
 		return -ENOMEM;
 
-	for (i = 0; i < buf->num_regions; ++i) {
+	for (i = 0; i < caps->num_regions; ++i) {
 		region = &buf->regions[i];
 
 		region->offset = offset;
-		region->mem_type = buf->region_defs[i].mem_type;
+		region->mem_type = caps->region_defs[i].mem_type;
 
-		ret = wm_adsp_buffer_read(buf, buf->region_defs[i].base_offset,
+		ret = wm_adsp_buffer_read(buf, caps->region_defs[i].base_offset,
 					  &region->base_addr);
 		if (ret < 0)
 			goto err;
 
-		ret = wm_adsp_buffer_read(buf, buf->region_defs[i].size_offset,
+		ret = wm_adsp_buffer_read(buf, caps->region_defs[i].size_offset,
 					  &offset);
 		if (ret < 0)
 			goto err;
@@ -4481,7 +4195,8 @@ static int wm_adsp_buffer_parse_coeff(struct wm_coeff_ctl *ctl)
 {
 	struct wm_adsp_host_buf_coeff_v1 coeff_v1;
 	struct wm_adsp_compr_buf *buf;
-	unsigned int val, reg;
+	unsigned int reg, version;
+	__be32 bufp;
 	int ret, i;
 
 	ret = wm_coeff_base_reg(ctl, &reg);
@@ -4489,17 +4204,17 @@ static int wm_adsp_buffer_parse_coeff(struct wm_coeff_ctl *ctl)
 		return ret;
 
 	for (i = 0; i < 5; ++i) {
-		ret = regmap_raw_read(ctl->dsp->regmap, reg, &val, sizeof(val));
+		ret = regmap_raw_read(ctl->dsp->regmap, reg, &bufp, sizeof(bufp));
 		if (ret < 0)
 			return ret;
 
-		if (val)
+		if (bufp)
 			break;
 
 		usleep_range(1000, 2000);
 	}
 
-	if (!val) {
+	if (!bufp) {
 		adsp_err(ctl->dsp, "Failed to acquire host buffer\n");
 		return -EIO;
 	}
@@ -4509,7 +4224,7 @@ static int wm_adsp_buffer_parse_coeff(struct wm_coeff_ctl *ctl)
 		return -ENOMEM;
 
 	buf->host_buf_mem_type = ctl->alg_region.type;
-	buf->host_buf_ptr = be32_to_cpu(val);
+	buf->host_buf_ptr = be32_to_cpu(bufp);
 
 	ret = wm_adsp_buffer_populate(buf);
 	if (ret < 0)
@@ -4529,23 +4244,17 @@ static int wm_adsp_buffer_parse_coeff(struct wm_coeff_ctl *ctl)
 	if (ret < 0)
 		return ret;
 
-	coeff_v1.versions = be32_to_cpu(coeff_v1.versions);
-	val = coeff_v1.versions & HOST_BUF_COEFF_COMPAT_VER_MASK;
-	val >>= HOST_BUF_COEFF_COMPAT_VER_SHIFT;
+	version = be32_to_cpu(coeff_v1.versions) & HOST_BUF_COEFF_COMPAT_VER_MASK;
+	version >>= HOST_BUF_COEFF_COMPAT_VER_SHIFT;
 
-	if (val > HOST_BUF_COEFF_SUPPORTED_COMPAT_VER) {
+	if (version > HOST_BUF_COEFF_SUPPORTED_COMPAT_VER) {
 		adsp_err(ctl->dsp,
 			 "Host buffer coeff ver %u > supported version %u\n",
-			 val, HOST_BUF_COEFF_SUPPORTED_COMPAT_VER);
+			 version, HOST_BUF_COEFF_SUPPORTED_COMPAT_VER);
 		return -EINVAL;
 	}
 
-	for (i = 0; i < ARRAY_SIZE(coeff_v1.name); i++)
-		coeff_v1.name[i] = be32_to_cpu(coeff_v1.name[i]);
-
-	wm_adsp_remove_padding((u32 *)&coeff_v1.name,
-			       ARRAY_SIZE(coeff_v1.name),
-			       ctl->dsp->data_word_size);
+	wm_adsp_remove_padding((u32 *)&coeff_v1.name, ARRAY_SIZE(coeff_v1.name));
 
 	buf->name = kasprintf(GFP_KERNEL, "%s-dsp-%s", ctl->dsp->part,
 			      (char *)&coeff_v1.name);
@@ -4553,9 +4262,9 @@ static int wm_adsp_buffer_parse_coeff(struct wm_coeff_ctl *ctl)
 	buf->ws = wakeup_source_register(ctl->dsp->dev, buf->name);
 
 	compr_dbg(buf, "host_buf_ptr=%x coeff version %u\n",
-		  buf->host_buf_ptr, val);
+		  buf->host_buf_ptr, version);
 
-	return val;
+	return version;
 }
 
 static int wm_adsp_buffer_init(struct wm_adsp *dsp)
@@ -4685,7 +4394,8 @@ EXPORT_SYMBOL_GPL(wm_adsp_compr_trigger);
 
 static inline int wm_adsp_buffer_size(struct wm_adsp_compr_buf *buf)
 {
-	int last_region = buf->num_regions - 1;
+	struct wm_adsp *dsp = buf->dsp;
+	int last_region = dsp->firmwares[dsp->fw].caps->num_regions - 1;
 
 	return buf->regions[last_region].cumulative_size;
 }
@@ -4726,7 +4436,7 @@ static int wm_adsp_buffer_update_avail(struct wm_adsp_compr_buf *buf)
 		avail += wm_adsp_buffer_size(buf);
 
 	compr_dbg(buf, "readindex=0x%x, writeindex=0x%x, avail=%d\n",
-		 buf->read_index, write_index, avail * buf->dsp->data_word_size);
+		  buf->read_index, write_index, avail * WM_ADSP_DATA_WORD_SIZE);
 
 	buf->avail = avail;
 
@@ -4863,7 +4573,7 @@ int wm_adsp_compr_pointer(struct snd_soc_component *component,
 	}
 
 	tstamp->copied_total = compr->copied_total;
-	tstamp->copied_total += buf->avail * dsp->data_word_size;
+	tstamp->copied_total += buf->avail * WM_ADSP_DATA_WORD_SIZE;
 	tstamp->sampling_rate = compr->sample_rate;
 
 out:
@@ -4876,17 +4586,17 @@ EXPORT_SYMBOL_GPL(wm_adsp_compr_pointer);
 static int wm_adsp_buffer_capture_block(struct wm_adsp_compr *compr, int target)
 {
 	struct wm_adsp_compr_buf *buf = compr->buf;
+	struct wm_adsp *dsp = buf->dsp;
 	unsigned int adsp_addr;
 	int mem_type, nwords, max_read;
 	int i, ret;
-	int data_word_size = buf->dsp->data_word_size;
 
 	/* Calculate read parameters */
-	for (i = 0; i < buf->num_regions; ++i)
+	for (i = 0; i < dsp->firmwares[dsp->fw].caps->num_regions; ++i)
 		if (buf->read_index < buf->regions[i].cumulative_size)
 			break;
 
-	if (i == buf->num_regions)
+	if (i == dsp->firmwares[dsp->fw].caps->num_regions)
 		return -EINVAL;
 
 	mem_type = buf->regions[i].mem_type;
@@ -4906,12 +4616,12 @@ static int wm_adsp_buffer_capture_block(struct wm_adsp_compr *compr, int target)
 		return 0;
 
 	/* Read data from DSP */
-	ret = wm_adsp_read_data_block(buf->dsp, mem_type, adsp_addr,
-				      nwords, compr->raw_buf);
+	ret = wm_adsp_read_raw_data_block(dsp, mem_type, adsp_addr,
+					  nwords, (__be32 *)compr->raw_buf);
 	if (ret < 0)
 		return ret;
 
-	wm_adsp_remove_padding(compr->raw_buf, nwords, data_word_size);
+	wm_adsp_remove_padding(compr->raw_buf, nwords);
 
 	/* update read index to account for words read */
 	buf->read_index += nwords;
@@ -4943,7 +4653,7 @@ static int wm_adsp_compr_read(struct wm_adsp_compr *compr,
 		return -EIO;
 	}
 
-	count /= dsp->data_word_size;
+	count /= WM_ADSP_DATA_WORD_SIZE;
 
 	do {
 		nwords = wm_adsp_buffer_capture_block(compr, count);
@@ -4953,7 +4663,7 @@ static int wm_adsp_compr_read(struct wm_adsp_compr *compr,
 			return nwords;
 		}
 
-		nbytes = nwords * dsp->data_word_size;
+		nbytes = nwords * WM_ADSP_DATA_WORD_SIZE;
 
 		compr_dbg(compr, "Read %d bytes\n", nbytes);
 
@@ -5230,13 +4940,6 @@ static struct wm_adsp_ops wm_halo_ops = {
 
 	.start_core = wm_halo_start_core,
 	.stop_core = wm_halo_stop_core,
-};
-
-static struct wm_adsp_ops wm_vpu_ops = {
-	.parse_sizes = wm_vpu_parse_sizes,
-	.validate_version = wm_halo_validate_version,
-	.setup_algs = wm_vpu_setup_algs,
-	.region_to_reg = wm_vpu_region_to_reg,
 };
 
 MODULE_LICENSE("GPL v2");
