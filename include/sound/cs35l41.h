@@ -43,6 +43,7 @@ struct cs35l41_platform_data {
 	int bst_vctrl;
 	int bst_ipk;
 	int temp_warn_thld;
+	int algo_frame_delay;
 	int dsp_ng_pcm_thld;
 	int dsp_ng_delay;
 	int dout_hiz;
@@ -94,12 +95,18 @@ struct cs35l41_private {
 	struct completion global_pup_done;
 	struct completion global_pdn_done;
 	struct completion mbox_cmd;
-	struct mutex rate_lock;
 };
 
 int cs35l41_reinit(struct snd_soc_component *component);
 
 int cs35l41_probe(struct cs35l41_private *cs35l41);
 int cs35l41_remove(struct cs35l41_private *cs35l41);
+
+int cs35l41_sys_suspend(struct device *dev);
+int cs35l41_sys_suspend_noirq(struct device *dev);
+int cs35l41_sys_resume(struct device *dev);
+int cs35l41_sys_resume_noirq(struct device *dev);
+
+extern const struct dev_pm_ops cs35l41_pm_ops;
 
 #endif /* __CS35L41_H */

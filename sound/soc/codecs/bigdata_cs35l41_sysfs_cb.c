@@ -9,6 +9,7 @@
  *
  */
 
+#include <linux/regulator/consumer.h>
 #include <sound/soc.h>
 #include <sound/cirrus/core.h>
 #include <sound/cirrus/big_data.h>
@@ -17,7 +18,6 @@
 #include "bigdata_cs35l41_sysfs_cb.h"
 
 static struct snd_soc_component *cirrus_amp_component;
-struct cirrus_amp *amp;
 
 static const char *cirrus_amp_suffix[AMP_ID_MAX] = {
 	[AMP_0] = "_0",
@@ -29,6 +29,7 @@ static const char *cirrus_amp_suffix[AMP_ID_MAX] = {
 static int get_cirrus_amp_temperature_max(enum amp_id id)
 {
 	struct snd_soc_component *component = cirrus_amp_component;
+	struct cirrus_amp *amp;
 	unsigned int value = 0;
 
 	if (!component) {
@@ -49,7 +50,7 @@ static int get_cirrus_amp_temperature_max(enum amp_id id)
 		return -EINVAL;
 	}
 
-	value = amp->bd.max_temp >> CS35L41_BD_TEMP_RADIX;
+	value = amp->bd.max_temp >> CIRRUS_BD_TEMP_RADIX;
 	amp->bd.max_temp = 0;
 
 	dev_info(component->dev, "%s: id %d value %d\n", __func__, id, value);
@@ -60,6 +61,7 @@ static int get_cirrus_amp_temperature_max(enum amp_id id)
 static int get_cirrus_amp_temperature_keep_max(enum amp_id id)
 {
 	struct snd_soc_component *component = cirrus_amp_component;
+	struct cirrus_amp *amp;
 	unsigned int value = 0;
 
 	if (!component) {
@@ -80,7 +82,7 @@ static int get_cirrus_amp_temperature_keep_max(enum amp_id id)
 		return -EINVAL;
 	}
 
-	value = amp->bd.max_temp_keep >> CS35L41_BD_TEMP_RADIX;
+	value = amp->bd.max_temp_keep >> CIRRUS_BD_TEMP_RADIX;
 
 	dev_info(component->dev, "%s: id %d value %d\n", __func__, id, value);
 
@@ -90,6 +92,7 @@ static int get_cirrus_amp_temperature_keep_max(enum amp_id id)
 static int get_cirrus_amp_temperature_overcount(enum amp_id id)
 {
 	struct snd_soc_component *component = cirrus_amp_component;
+	struct cirrus_amp *amp;
 	unsigned int value = 0;
 
 	if (!component) {
@@ -121,6 +124,7 @@ static int get_cirrus_amp_temperature_overcount(enum amp_id id)
 static int get_cirrus_amp_excursion_max(enum amp_id id)
 {
 	struct snd_soc_component *component = cirrus_amp_component;
+	struct cirrus_amp *amp;
 	unsigned int value = 0;
 
 	if (!component) {
@@ -142,8 +146,8 @@ static int get_cirrus_amp_excursion_max(enum amp_id id)
 	}
 
 	value = (amp->bd.max_exc &
-				(((1 << CS35L41_BD_EXC_RADIX) - 1))) *
-				10000 / (1 << CS35L41_BD_EXC_RADIX);
+				(((1 << CIRRUS_BD_EXC_RADIX) - 1))) *
+				10000 / (1 << CIRRUS_BD_EXC_RADIX);
 	amp->bd.max_exc = 0;
 
 	dev_info(component->dev, "%s: id %d value %d\n", __func__, id, value);
@@ -154,6 +158,7 @@ static int get_cirrus_amp_excursion_max(enum amp_id id)
 static int get_cirrus_amp_excursion_overcount(enum amp_id id)
 {
 	struct snd_soc_component *component = cirrus_amp_component;
+	struct cirrus_amp *amp;
 	unsigned int value = 0;
 
 	if (!component) {
@@ -201,7 +206,7 @@ static int get_cirrus_amp_curr_temperature(enum amp_id id)
 
 	value = cirrus_cal_read_temp(cirrus_amp_suffix[id]);
 	if (value < 0) {
-		dev_err(component->dev, "%s: component is not enabled\n", __func__);
+		dev_dbg(component->dev, "%s: component is not enabled\n", __func__);
 		return -EINVAL;
 	}
 
@@ -227,9 +232,9 @@ static int set_cirrus_amp_surface_temperature(enum amp_id id, int temperature)
 		return -EINVAL;
 	}
 
-	value = cs35l41_set_surface_temp(cirrus_amp_suffix[id], temperature);
+	value = cirrus_cal_set_surface_temp(cirrus_amp_suffix[id], temperature);
 	if (value < 0) {
-		dev_err(component->dev, "%s: Amp%d is not enabled\n",
+		dev_dbg(component->dev, "%s: Amp%d is not enabled\n",
 				__func__, id);
 		return -EINVAL;
 	}
