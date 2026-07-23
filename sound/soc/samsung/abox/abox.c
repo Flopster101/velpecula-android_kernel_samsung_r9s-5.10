@@ -2357,23 +2357,34 @@ int abox_register_extra_sound_card(struct device *dev,
 {
 	static DEFINE_MUTEX(lock);
 	static struct snd_soc_card *cards[SNDRV_CARDS];
-	int i;
+	int i, ret;
 
 	if (idx >= ARRAY_SIZE(cards))
 		return -EINVAL;
 
+	for (i = 1; i < idx; i++) {
+		if (!cards[i])
+			return -EAGAIN;
+	}
+
 	mutex_lock(&lock);
-	abox_dbg(dev, "%s(%s, %u)\n", __func__, card->name, idx);
+	abox_info(dev, "%s(%s, %u)\n", __func__,
+			card ? card->name : "(null)", idx);
 
 	for (i = ARRAY_SIZE(cards) - 1; i >= idx; i--)
 		if (cards[i])
 			snd_soc_unregister_card(cards[i]);
 
-	cards[idx] = card;
+	if (card)
+		cards[idx] = card;
 
-	for (i = idx; i < ARRAY_SIZE(cards); i++)
-		if (cards[i])
-			snd_soc_register_card(cards[i]);
+	for (i = idx; i < ARRAY_SIZE(cards); i++) {
+		if (cards[i]) {
+			ret = snd_soc_register_card(cards[i]);
+			if (ret < 0)
+				cards[idx] = NULL;
+		}
+	}
 
 	mutex_unlock(&lock);
 	return 0;
