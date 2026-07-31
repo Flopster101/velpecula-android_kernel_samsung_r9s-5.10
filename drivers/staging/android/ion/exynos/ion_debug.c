@@ -61,11 +61,14 @@ void ion_noncontig_heap_show(struct seq_file *s,
 	mutex_unlock(&exynos_heap->buffer_lock);
 }
 
-static int ion_contig_heap_compare(void *priv, struct list_head *a,
-				   struct list_head *b)
+static int ion_contig_heap_compare(void *priv,
+		const struct list_head *a,
+		const struct list_head *b)
 {
-	struct ion_buffer *l = container_of(a, struct ion_buffer, list);
-	struct ion_buffer *r = container_of(b, struct ion_buffer, list);
+	const struct ion_buffer *l =
+			container_of(a, struct ion_buffer, list);
+	const struct ion_buffer *r =
+			container_of(b, struct ion_buffer, list);
 	dma_addr_t left = sg_phys(l->sg_table->sgl);
 	dma_addr_t right = sg_phys(r->sg_table->sgl);
 
